@@ -46,7 +46,7 @@ class SarifParserTest {
         assertEquals("Semgrep OSS", sqli.tool());
         assertEquals("java.lang.security.audit.sqli.jdbc-sqli.jdbc-sqli", sqli.ruleId());
         assertEquals(Severity.HIGH, sqli.severity(), "rule defaultConfiguration level 'error' maps to HIGH");
-        assertTrue(sqli.securitySeverity().isEmpty());
+        assertTrue(sqli.securityScore().isEmpty());
         assertEquals(new Location("src/main/java/com/example/UserDao.java", 42), sqli.location());
         assertEquals(java.util.Set.of("CWE-89"), sqli.cwes());
         assertTrue(sqli.cves().isEmpty());
@@ -65,7 +65,7 @@ class SarifParserTest {
         Finding log4shell = findings.get("CVE-2021-44228");
         assertEquals("Trivy", log4shell.tool());
         assertEquals(Severity.CRITICAL, log4shell.severity());
-        assertEquals(10.0, log4shell.securitySeverity().getAsDouble());
+        assertEquals(Double.valueOf(10.0), log4shell.securitySeverity());
         assertEquals(java.util.Set.of("CVE-2021-44228"), log4shell.cves());
         assertEquals("pom.xml", log4shell.location().uri());
 
@@ -95,11 +95,11 @@ class SarifParserTest {
         assertEquals(Location.UNKNOWN, noLevel.location());
 
         Finding badScore = findings.get("bad-score");
-        assertTrue(badScore.securitySeverity().isEmpty(), "score outside 0-10 is ignored");
+        assertTrue(badScore.securityScore().isEmpty(), "score outside 0-10 is ignored");
         assertEquals(Severity.LOW, badScore.severity());
 
         Finding notANumber = findings.get("not-a-number");
-        assertTrue(notANumber.securitySeverity().isEmpty());
+        assertTrue(notANumber.securityScore().isEmpty());
         assertEquals(Severity.HIGH, notANumber.severity());
 
         assertEquals(Severity.HIGH, findings.get("result-score-wins").severity());

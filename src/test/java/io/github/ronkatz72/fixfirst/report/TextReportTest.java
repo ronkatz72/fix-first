@@ -9,7 +9,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.OptionalDouble;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,7 +19,7 @@ class TextReportTest {
 
     private static Finding finding(String ruleId, Severity severity, double score) {
         return new Finding("Test", ruleId, severity,
-                score < 0 ? OptionalDouble.empty() : OptionalDouble.of(score),
+                score < 0 ? null : score,
                 "message for " + ruleId, new Location("a.java", 1), Set.of(), Set.of());
     }
 

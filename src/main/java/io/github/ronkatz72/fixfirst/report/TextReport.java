@@ -26,7 +26,7 @@ public final class TextReport {
      */
     public static final Comparator<Finding> ORDER = Comparator
             .comparing(Finding::severity)
-            .thenComparing(f -> f.securitySeverity().orElse(-1.0), Comparator.reverseOrder())
+            .thenComparing(f -> f.securityScore().orElse(-1.0), Comparator.reverseOrder())
             .thenComparing(f -> f.location().uri())
             .thenComparingInt(f -> f.location().startLine())
             .thenComparing(Finding::tool)
@@ -58,8 +58,8 @@ public final class TextReport {
 
         int rank = 1;
         for (Finding f : sorted) {
-            String score = f.securitySeverity().isPresent()
-                    ? String.format(Locale.ROOT, "%.1f", f.securitySeverity().getAsDouble())
+            String score = f.securitySeverity() != null
+                    ? String.format(Locale.ROOT, "%.1f", f.securitySeverity())
                     : "-";
             out.printf("%3d. %-8s %4s  [%s] %s%n", rank++, f.severity(), score, f.tool(), f.ruleId());
             out.printf("     %s%n", f.location());

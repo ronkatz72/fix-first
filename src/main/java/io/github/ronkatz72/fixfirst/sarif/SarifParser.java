@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalDouble;
 
 /**
  * Reads SARIF 2.1.0 documents and turns every result into a normalized {@link Finding}.
@@ -146,14 +145,14 @@ public final class SarifParser {
             message = text(rule.path("shortDescription").path("text"), "");
         }
 
-        OptionalDouble score = securitySeverity(result.path("properties"));
-        if (score.isEmpty()) {
+        Double score = securitySeverity(result.path("properties"));
+        if (score == null) {
             score = securitySeverity(rule.path("properties"));
         }
 
         Severity severity;
-        if (score.isPresent()) {
-            severity = Severity.fromScore(score.getAsDouble());
+        if (score != null) {
+            severity = Severity.fromScore(score);
         } else {
             String level = text(result.path("level"), null);
             if (level == null) {
@@ -207,7 +206,11 @@ public final class SarifParser {
         return new Location(uri, line);
     }
 
-    private static OptionalDouble securitySeverity(JsonNode properties) {
+    /**
+     * Reads the {@code security-severity} property. Returns {@code null} when it is absent,
+     * not a number, or outside 0.0 - 10.0, so that the caller falls back to the SARIF level.
+     */
+    private static Double securitySeverity(JsonNode properties) {
         JsonNode value = properties.path(SECURITY_SEVERITY);
         double parsed;
         if (value.isNumber()) {
@@ -216,17 +219,12 @@ public final class SarifParser {
             try {
                 parsed = Double.parseDouble(value.asText().strip());
             } catch (NumberFormatException e) {
-                // Not a number: treat as absent and fall back to the SARIF level.
-                return OptionalDouble.empty();
+                return null;
             }
         } else {
-            return OptionalDouble.empty();
+            return null;
         }
-        // Scores are CVSS-like (0.0 - 10.0). Anything else, including NaN, is ignored.
-        if (parsed >= 0.0 && parsed <= 10.0) {
-            return OptionalDouble.of(parsed);
-        }
-        return OptionalDouble.empty();
+        return Finding.isValidScore(parsed) ? parsed : null;
     }
 
     private static String text(JsonNode node, String fallback) {
