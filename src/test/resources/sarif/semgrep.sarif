@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep OSS",
+          "semanticVersion": "1.99.0",
+          "rules": [
+            {
+              "id": "java.lang.security.audit.sqli.jdbc-sqli.jdbc-sqli",
+              "name": "java.lang.security.audit.sqli.jdbc-sqli.jdbc-sqli",
+              "shortDescription": { "text": "Semgrep Finding: java.lang.security.audit.sqli.jdbc-sqli.jdbc-sqli" },
+              "defaultConfiguration": { "level": "error" },
+              "properties": {
+                "precision": "very-high",
+                "tags": [
+                  "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')",
+                  "OWASP-A03:2021 - Injection",
+                  "security"
+                ]
+              }
+            },
+            {
+              "id": "java.spring.security.audit.spring-unvalidated-redirect.spring-unvalidated-redirect",
+              "name": "java.spring.security.audit.spring-unvalidated-redirect.spring-unvalidated-redirect",
+              "shortDescription": { "text": "Semgrep Finding: spring-unvalidated-redirect" },
+              "defaultConfiguration": { "level": "warning" },
+              "properties": {
+                "tags": [
+                  "CWE-601: URL Redirection to Untrusted Site ('Open Redirect')",
+                  "security"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "java.lang.security.audit.sqli.jdbc-sqli.jdbc-sqli",
+          "message": { "text": "Detected a formatted string in a SQL statement. This could lead to SQL injection." },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/main/java/com/example/UserDao.java", "uriBaseId": "%SRCROOT%" },
+                "region": { "startLine": 42, "startColumn": 9, "endLine": 42, "endColumn": 71 }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "java.spring.security.audit.spring-unvalidated-redirect.spring-unvalidated-redirect",
+          "message": { "text": "Application redirects to a URL taken from user input." },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/main/java/com/example/LoginController.java" },
+                "region": { "startLine": 77 }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
