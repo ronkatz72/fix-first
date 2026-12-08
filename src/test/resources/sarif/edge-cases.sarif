@@ -1,0 +1,36 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": { "driver": { "name": "EdgeCaseScanner" } },
+      "results": [
+        {
+          "ruleId": "no-level-no-rule",
+          "message": { "text": "Neither the result nor a rule sets a level." }
+        },
+        {
+          "ruleId": "bad-score",
+          "level": "note",
+          "properties": { "security-severity": "42" },
+          "message": { "text": "Score outside 0-10 must be ignored." }
+        },
+        {
+          "ruleId": "not-a-number",
+          "level": "error",
+          "properties": { "security-severity": "high" },
+          "message": { "text": "Non-numeric score must be ignored." }
+        },
+        {
+          "ruleId": "result-score-wins",
+          "level": "note",
+          "properties": { "security-severity": "7.5" },
+          "message": { "text": "A score on the result overrides the level." }
+        }
+      ]
+    },
+    {
+      "tool": { "driver": { "name": "EmptyRunScanner" } },
+      "results": []
+    }
+  ]
+}

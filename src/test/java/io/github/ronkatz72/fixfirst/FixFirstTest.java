@@ -1,0 +1,56 @@
+package io.github.ronkatz72.fixfirst;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class FixFirstTest {
+
+    private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+    private final ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+    private int run(String... args) {
+        return FixFirst.run(args,
+                new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8));
+    }
+
+    private static String fixture(String name) throws URISyntaxException {
+        return Path.of(FixFirstTest.class.getResource("/sarif/" + name).toURI()).toString();
+    }
+
+    @Test
+    void noArgumentsPrintsUsage() {
+        assertEquals(FixFirst.EXIT_USAGE, run());
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("Usage"));
+    }
+
+    @Test
+    void helpExitsCleanly() {
+        assertEquals(FixFirst.EXIT_OK, run("--help"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("Usage"));
+    }
+
+    @Test
+    void missingFileIsAnInputError() {
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run("does-not-exist.sarif"));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error:"));
+    }
+
+    @Test
+    void combinesFindingsFromSeveralScanners() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run(fixture("semgrep.sarif"), fixture("trivy.sarif")));
+
+        String report = out.toString(StandardCharsets.UTF_8);
+        assertTrue(report.startsWith("5 findings: 2 critical, 1 high, 2 medium, 0 low, 0 info"), report);
+        assertTrue(report.indexOf("CVE-2021-44228") < report.indexOf("jdbc-sqli"),
+                "critical dependency finding is listed before the high code finding");
+    }
+}
