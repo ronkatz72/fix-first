@@ -34,17 +34,21 @@ class TextReportTest {
     }
 
     @Test
-    void ordersBySeverityThenScore() {
-        List<Finding> sorted = List.of(
+    void withoutExploitationDataOrdersBySeverityThenScore() {
+        String out = render(List.of(
                         finding("low", Severity.LOW, 2.0),
                         finding("high-7", Severity.HIGH, 7.0),
                         finding("critical", Severity.CRITICAL, 9.1),
                         finding("high-8.8", Severity.HIGH, 8.8),
-                        finding("high-no-score", Severity.HIGH, -1))
-                .stream().sorted(TextReport.ORDER).toList();
+                        finding("high-no-score", Severity.HIGH, -1)),
+                false);
 
-        assertEquals(List.of("critical", "high-8.8", "high-7", "high-no-score", "low"),
-                sorted.stream().map(Finding::ruleId).toList());
+        List<String> order = List.of("critical", "high-8.8", "high-7", "high-no-score", "low");
+        for (int i = 1; i < order.size(); i++) {
+            assertTrue(out.indexOf("] " + order.get(i - 1)) < out.indexOf("] " + order.get(i)),
+                    order.get(i - 1) + " before " + order.get(i) + ": " + out);
+        }
+        assertFalse(out.contains("Exploitation data"), "no intel line when no data was given: " + out);
     }
 
     @Test

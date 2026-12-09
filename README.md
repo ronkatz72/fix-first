@@ -23,9 +23,9 @@ Early development. What works today:
 - [x] Respect scanner suppressions (inline ignores, baselines, skip annotations)
 - [x] Rank leaked secrets by credential type when the scanner gives no severity
 - [x] Merge several scans into one ranked list
+- [x] Flag vulnerabilities known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
+- [x] Rank by real-world exploit likelihood ([EPSS](https://www.first.org/epss/))
 - [ ] Detect the same issue reported by more than one tool
-- [ ] Rank by real-world exploit likelihood ([EPSS](https://www.first.org/epss/))
-- [ ] Flag vulnerabilities known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
 - [ ] Markdown and HTML reports
 - [ ] End-to-end demo in CI against a deliberately vulnerable application
 - [ ] Read non-SARIF formats, starting with Sonatype Lifecycle (Nexus IQ) policy reports
@@ -36,33 +36,77 @@ Requires Java 21.
 
 ```bash
 mvn verify
-java -jar target/fix-first.jar semgrep.sarif trivy.sarif gitleaks.sarif
+
+# Exploitation data, refreshed daily by CISA and FIRST
+curl -sSfLO https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+curl -sSfLO https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
+
+java -jar target/fix-first.jar \
+  --kev known_exploited_vulnerabilities.json \
+  --epss epss_scores-current.csv.gz \
+  semgrep.sarif trivy.sarif gitleaks.sarif
 ```
+
+The data files are optional. Without them, findings are ranked by severity alone. They are
+read from disk rather than downloaded by the tool, so it works offline and in air-gapped
+environments, and a run is reproducible from its inputs.
 
 Options:
 
 | Option | Effect |
 |---|---|
+| `--kev FILE` | CISA Known Exploited Vulnerabilities catalog (JSON). |
+| `--epss FILE` | FIRST EPSS scores (CSV, gzipped or not). |
+| `--epss-threshold N` | EPSS score from 0 to 1 at which priority is raised. Default 0.1. |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
 | `-h`, `--help` | Show help. |
 | `--` | Treat every following argument as a file name. |
 
-Example output:
+Example output (test fixtures; EPSS values illustrative):
 
 ```
-5 findings: 2 critical, 1 high, 2 medium, 0 low, 0 info
+10 findings: 5 critical, 3 high, 2 medium, 0 low, 0 info
+2 known to be exploited (CISA KEV), 0 raised in priority by exploitation data
+Exploitation data: CISA KEV 2026.12.08 (2 CVEs), EPSS 2026-12-08 (4 CVEs, threshold 0.1)
 
   1. CRITICAL 10.0  [Trivy] CVE-2021-44228
      pom.xml:1
-     CVE-2021-44228
+     CVE-2021-44228  KEV  EPSS 0.944
+     why: in CISA KEV since 2021-12-10, used in ransomware campaigns
      Package: org.apache.logging.log4j:log4j-core Installed Version: 2.14.1 ...
-  2. CRITICAL  9.8  [Trivy] CVE-2022-42889
+  2. CRITICAL  9.0  [Checkmarx One] CVE-2022-22965 (sca)
+     pom.xml:1
+     CVE-2022-22965  KEV  EPSS 0.944
+     why: in CISA KEV since 2022-04-04
+     Maven-org.springframework:spring-beans-5.3.17 (CVE-2022-22965)
+  3. CRITICAL  9.8  [Trivy] CVE-2022-42889
+     pom.xml:1
+     CVE-2022-42889  EPSS 0.850
      ...
-  3. HIGH        -  [Semgrep OSS] java.lang.security.audit.sqli.jdbc-sqli.jdbc-sqli
-     src/main/java/com/example/UserDao.java:42
-     CWE-89
-     Detected a formatted string in a SQL statement. This could lead to SQL injection.
 ```
+
+Text4Shell (CVE-2022-42889) has a higher CVSS score than Spring4Shell (CVE-2022-22965), but
+only Spring4Shell is known to be exploited, so it comes first.
+
+## How priority is decided
+
+A scanner's severity says how bad a vulnerability would be if exploited. It does not say
+whether anyone exploits it: many CVSS 9.8 vulnerabilities never are, while some lower-scored
+ones are used in ransomware campaigns. fix-first turns severity into a **priority**:
+
+| Evidence | Effect on priority |
+|---|---|
+| A CVE of the finding is in [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | **Critical**, whatever the severity |
+| [EPSS](https://www.first.org/epss/) score at or above the threshold (default 0.1) | Raised one level |
+| Low or missing EPSS score | No change. EPSS predicts exploitation of the CVE in general, not in your application, so a low score is not evidence of safety. |
+| No CVE (code issues, secrets, misconfigurations) | No change |
+
+Exploitation data only raises priority, never lowers it. Within a priority level, findings
+in KEV come first (ransomware-related ones before others), then higher EPSS, then higher
+scanner score. The report says *why* a priority differs from the scanner's severity.
+
+The EPSS threshold of 0.1 means "at least a 10% chance of exploitation in the next 30 days".
+Raise it to be stricter, lower it to be more cautious.
 
 ## Tested scanners
 
@@ -108,6 +152,9 @@ build third-party code:
 - Every printed field (message, rule id, tool name, path) is stripped of control characters
   and Unicode format characters, so a crafted finding cannot inject terminal escape sequences,
   fake report lines, or bidirectional "Trojan Source" overrides.
+- KEV and EPSS files are treated the same way: size-capped, and for gzipped EPSS files the
+  decompressed size is capped too, so a small file cannot expand into gigabytes (a
+  "decompression bomb"). Rows with malformed CVE ids or out-of-range scores are skipped.
 - Code snippets are never read. Secret scanners such as Gitleaks put the secret itself in the
   snippet, and a prioritization report has no reason to repeat it. A test enforces this.
 - A suppression only hides a finding when it is accepted. Suppressions that are under review

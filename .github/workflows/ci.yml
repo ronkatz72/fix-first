@@ -39,3 +39,31 @@ jobs:
           java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" \
             semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
             trivy.sarif checkov.sarif gitleaks.sarif
+
+      # Same scans, ranked with today's real CISA KEV catalog and EPSS scores. The report is
+      # shown on the run's summary page. A feed outage must not fail the build, hence
+      # continue-on-error; the unit tests above already cover the logic with fixed data.
+      - name: Rank sample scans with live exploitation data
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/intel"
+          cd "$RUNNER_TEMP/intel"
+          curl -sSfL --max-time 60 --max-filesize 52428800 -o kev.json \
+            https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+          curl -sSfL --max-time 60 --max-filesize 52428800 -o epss.csv.gz \
+            https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
+          cd "$GITHUB_WORKSPACE/src/test/resources/sarif"
+          java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" \
+            --kev "$RUNNER_TEMP/intel/kev.json" --epss "$RUNNER_TEMP/intel/epss.csv.gz" \
+            semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
+            trivy.sarif checkov.sarif gitleaks.sarif > "$RUNNER_TEMP/report.txt"
+          cat "$RUNNER_TEMP/report.txt"
+          {
+            echo "## fix-first report with live CISA KEV and EPSS data"
+            echo
+            echo "Sample scans from the test fixtures, ranked with today's exploitation data."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/report.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

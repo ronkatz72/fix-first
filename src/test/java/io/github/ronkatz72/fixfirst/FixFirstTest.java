@@ -1,11 +1,13 @@
 package io.github.ronkatz72.fixfirst;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -111,5 +113,88 @@ class FixFirstTest {
         assertEquals(FixFirst.EXIT_OK, run("--include-suppressed", fixture("checkov.sarif")));
         String shown = out.toString(StandardCharsets.UTF_8);
         assertTrue(shown.indexOf("CKV_AWS_18") > shown.indexOf("Suppressed by the scanner (1)"), shown);
+    }
+
+    private static String intel(String name) throws URISyntaxException {
+        return Path.of(FixFirstTest.class.getResource("/intel/" + name).toURI()).toString();
+    }
+
+    @Test
+    void exploitationDataPutsKevFindingsFirst() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--kev", intel("kev.json"), "--epss", intel("epss.csv"),
+                fixture("trivy.sarif"), fixture("semgrep.sarif")));
+        String report = out.toString(StandardCharsets.UTF_8);
+
+        assertTrue(report.contains("1 known to be exploited (CISA KEV)"), "only Log4Shell of these is in KEV: " + report);
+        assertTrue(report.contains("Exploitation data: CISA KEV 2026.12.08 (2 CVEs), EPSS 2026-12-08 (4 CVEs, threshold 0.1)"),
+                report);
+        assertTrue(report.indexOf("CVE-2021-44228") < report.indexOf("CVE-2022-42889"),
+                "Log4Shell (KEV, ransomware) before Text4Shell (same CVSS class, not in KEV): " + report);
+        assertTrue(report.contains("why: in CISA KEV since 2021-12-10, used in ransomware campaigns"), report);
+    }
+
+    @Test
+    void acceptsOptionValuesWithEqualsSign() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--kev=" + intel("kev.json"), "--epss-threshold=0.5", fixture("trivy.sarif")));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("CISA KEV"));
+    }
+
+    @Test
+    void missingOptionValueIsAUsageError() {
+        assertEquals(FixFirst.EXIT_USAGE, run("--kev"));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: missing value for --kev"));
+    }
+
+    @Test
+    void invalidThresholdIsAUsageError() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--epss-threshold", "1.5", fixture("trivy.sarif")));
+        assertEquals(FixFirst.EXIT_USAGE, run("--epss-threshold", "NaN", fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("must be a number from 0 to 1"));
+    }
+
+    @Test
+    void wrongDataFileIsAnInputError() throws Exception {
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run("--epss", fixture("trivy.sarif"), fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("is not an EPSS file"));
+    }
+
+    @Test
+    void withoutDataFilesThereIsNoExploitationLine() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run(fixture("trivy.sarif")));
+        assertFalse(out.toString(StandardCharsets.UTF_8).contains("Exploitation data"));
+    }
+
+    @Test
+    void repeatedValueOptionIsAUsageError() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE,
+                run("--kev", intel("kev.json"), "--kev=" + intel("kev.json"), fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: --kev given more than once"));
+    }
+
+    @Test
+    void helpWinsOverAnInvalidValueAndRunsNothing() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--epss-threshold", "bad", "--help", fixture("trivy.sarif")));
+        String output = out.toString(StandardCharsets.UTF_8);
+        assertTrue(output.startsWith("Usage"), output);
+        assertFalse(output.contains("findings:"), "no report summary is produced when help is shown: " + output);
+    }
+
+    @Test
+    void errorMessagesAreCleanedOfControlCharacters() {
+        assertEquals(FixFirst.EXIT_USAGE, run("--bad\u001b[2Joption"));
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run("missing\u001b[31m\nFAKE.sarif"));
+        String errors = err.toString(StandardCharsets.UTF_8);
+
+        assertFalse(errors.contains("\u001b"), errors);
+        assertFalse(errors.contains("\nFAKE"), "a file name cannot start a new line: " + errors);
+        assertTrue(errors.contains("unknown option: --bad[2Joption"), errors);
+    }
+
+    @Test
+    void parserErrorsQuotingFileContentAreCleaned(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("evil.sarif");
+        Files.writeString(file, "{\"runs\": [\u001b[2J");
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run(file.toString()));
+        assertFalse(err.toString(StandardCharsets.UTF_8).contains("\u001b"));
     }
 }
