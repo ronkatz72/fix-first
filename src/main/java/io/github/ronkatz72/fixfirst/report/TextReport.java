@@ -108,7 +108,7 @@ public final class TextReport {
         }
         if (r.epss() != null) {
             String top = topShare(r.epssPercentile());
-            tags.add(String.format(Locale.ROOT, "EPSS %.3f", r.epss()) + (top.isEmpty() ? "" : " (" + top + ")"));
+            tags.add("EPSS " + epssScore(r.epss()) + (top.isEmpty() ? "" : " (" + top + ")"));
         }
         if (!tags.isEmpty()) {
             out.printf("     %s%n", String.join("  ", tags));
@@ -118,6 +118,21 @@ public final class TextReport {
             out.printf("     why: %s%s%n", from, String.join("; ", r.reasons()));
         }
         out.printf("     %s%n", oneLine(f.message()));
+    }
+
+    /**
+     * Formats an EPSS probability with three decimals. Values that would round to 1.000 or
+     * 0.000 without being exactly 1 or 0 are shown as "&gt;0.999" and "&lt;0.001": EPSS is a
+     * probability, and "1.000" would read as certainty.
+     */
+    static String epssScore(double epss) {
+        if (epss > 0.999 && epss < 1.0) {
+            return ">0.999";
+        }
+        if (epss > 0.0 && epss < 0.001) {
+            return "<0.001";
+        }
+        return String.format(Locale.ROOT, "%.3f", epss);
     }
 
     /**

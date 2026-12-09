@@ -52,7 +52,7 @@ if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
     Stop-WithError 'java not found; fix-first needs Java 21 or later'
 }
 if (-not (Test-Path -LiteralPath $Jar -PathType Leaf)) {
-    Stop-WithError "jar not found at $Jar; build it with 'mvn package' or set FIX_FIRST_JAR"
+    Stop-WithError "jar not found at $Jar; build it with 'mvnw.cmd package' or set FIX_FIRST_JAR"
 }
 
 # Did the caller already choose a KEV or EPSS file? Only options before "--" count, and

@@ -1,3 +1,7 @@
 # Shell scripts must keep LF line endings, also when checked out on Windows,
 # or bash fails on the carriage returns.
 *.sh text eol=lf
+
+# The Maven wrapper: the POSIX script needs LF, the Windows batch file needs CRLF.
+mvnw text eol=lf
+*.cmd text eol=crlf

@@ -30,8 +30,18 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # The Maven wrapper downloads the Maven version pinned in
+      # .mvn/wrapper/maven-wrapper.properties and checks its SHA-256 before running it.
       - name: Build and test
-        run: mvn --batch-mode --no-transfer-progress verify
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
+      # The fat jar merges the Jackson NOTICE files and keeps one copy of their identical
+      # LICENSE; check that nothing was lost.
+      - name: Check license files in the jar
+        run: |
+          jar tf target/fix-first.jar | grep -qx 'META-INF/LICENSE'
+          unzip -p target/fix-first.jar META-INF/NOTICE | grep -q 'FastDoubleParser'
+          unzip -p target/fix-first.jar META-INF/NOTICE | grep -q 'Jackson JSON processor'
 
       - name: Run against sample scans
         run: |
@@ -91,3 +101,56 @@ jobs:
         run: |
           pwsh -NoProfile -File ./fix-first.ps1 src/test/resources/sarif/trivy.sarif | tee "$RUNNER_TEMP/pwsh.txt"
           grep -q "Exploitation data: CISA KEV" "$RUNNER_TEMP/pwsh.txt"
+
+  # Windows: build with mvnw.cmd and run the PowerShell wrapper under both Windows
+  # PowerShell 5.1 (what a stock Windows machine has) and PowerShell 7.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build and test
+        run: .\mvnw.cmd --batch-mode --no-transfer-progress verify
+
+      - name: Test the PowerShell wrapper offline
+        env:
+          FIX_FIRST_OFFLINE: "1"
+        run: |
+          $env:FIX_FIRST_CACHE = Join-Path $env:RUNNER_TEMP 'fixture-cache'
+          New-Item -ItemType Directory -Force -Path $env:FIX_FIRST_CACHE | Out-Null
+          Copy-Item src\test\resources\intel\kev.json (Join-Path $env:FIX_FIRST_CACHE 'kev.json')
+          $source = [IO.File]::OpenRead((Resolve-Path src\test\resources\intel\epss.csv))
+          $target = [IO.File]::Create((Join-Path $env:FIX_FIRST_CACHE 'epss.csv.gz'))
+          $gzip = New-Object IO.Compression.GZipStream($target, [IO.Compression.CompressionMode]::Compress)
+          $source.CopyTo($gzip)
+          $gzip.Dispose(); $target.Dispose(); $source.Dispose()
+          foreach ($shell in 'powershell', 'pwsh') {
+            Write-Host "== $shell"
+            $out = & $shell -NoProfile -ExecutionPolicy Bypass -File .\fix-first.ps1 src\test\resources\sarif\trivy.sarif | Out-String
+            Write-Host $out
+            if ($LASTEXITCODE -ne 0) { throw "$shell exited with $LASTEXITCODE" }
+            foreach ($expected in '1 known to be exploited (CISA KEV)', 'EPSS 0.944 (top 0.1%)') {
+              if (-not $out.Contains($expected)) { throw "$shell output is missing: $expected" }
+            }
+          }
+
+      # The download path under Windows PowerShell 5.1. A feed outage must not fail the build.
+      - name: Live download with Windows PowerShell 5.1
+        continue-on-error: true
+        run: |
+          $env:FIX_FIRST_CACHE = Join-Path $env:RUNNER_TEMP 'live-cache'
+          $out = powershell -NoProfile -ExecutionPolicy Bypass -File .\fix-first.ps1 src\test\resources\sarif\trivy.sarif | Out-String
+          Write-Host $out
+          if (-not $out.Contains('Exploitation data: CISA KEV')) { throw 'no live exploitation data in the output' }

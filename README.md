@@ -55,7 +55,41 @@ Active development. What works today:
 
 ## Usage
 
-Requires Java 21. Build once with `mvn package`, then run one of the wrapper scripts:
+### Quick start on Windows
+
+With [Git](https://git-scm.com/download/win) installed, in PowerShell:
+
+```powershell
+winget install EclipseAdoptium.Temurin.21.JDK            # skip if java -version shows 21 or later
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned      # allow local scripts; see below
+git clone https://github.com/ronkatz72/fix-first.git
+cd fix-first
+.\mvnw.cmd package
+.\fix-first.ps1 src\test\resources\sarif\trivy.sarif
+```
+
+Open a new PowerShell window after installing Java, so it is on the `PATH`. The last command
+ranks one of the sample scans in the repository with today's KEV and EPSS data; replace it
+with your own SARIF files. The sections below explain each step.
+
+### Building and running
+
+Requires Java 21. Maven does not need to be installed: the Maven wrapper in the repository
+downloads the pinned Maven version on first use and checks its SHA-256 before running it.
+Build once:
+
+```bash
+./mvnw package          # Linux, macOS, Git Bash, WSL
+```
+```powershell
+.\mvnw.cmd package      # Windows
+```
+
+Behind a corporate mirror, set `MVNW_REPOURL` to the mirror's Maven repository URL; the
+SHA-256 check still applies to the Maven it downloads. The project's own dependencies follow
+your Maven `settings.xml` as usual.
+
+Then run one of the wrapper scripts:
 
 ```bash
 ./fix-first.sh semgrep.sarif trivy.sarif gitleaks.sarif        # Linux, macOS, Git Bash, WSL
@@ -64,8 +98,17 @@ Requires Java 21. Build once with `mvn package`, then run one of the wrapper scr
 .\fix-first.ps1 semgrep.sarif trivy.sarif gitleaks.sarif       # Windows PowerShell or PowerShell 7
 ```
 
-If Windows refuses to run the script because of the execution policy, run it once as
-`powershell -ExecutionPolicy Bypass -File .\fix-first.ps1 ...`, or unblock it with
+If Windows says that running scripts is disabled on this system, its execution policy blocks
+all PowerShell scripts, which is the default on Windows client editions. Either run the script
+once with `powershell -ExecutionPolicy Bypass -File .\fix-first.ps1 ...`, or allow local
+scripts for your user (no administrator rights needed):
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+`RemoteSigned` runs scripts from a `git clone`, but still blocks unsigned scripts downloaded
+through a browser. If you downloaded the repository as a ZIP, also run
 `Unblock-File .\fix-first.ps1` after checking its contents.
 
 The scripts download today's CISA KEV catalog and EPSS scores into a cache directory (once a
