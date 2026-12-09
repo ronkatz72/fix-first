@@ -151,4 +151,20 @@ class TextReportTest {
     void invalidOrMissingPercentileGivesNoTopShare(Double percentile) {
         assertEquals("", TextReport.topShare(percentile));
     }
+
+    @ParameterizedTest
+    @CsvSource({
+            "1.0,     1.000",
+            "0.99995, >0.999",
+            "0.9991,  >0.999",
+            "0.999,   0.999",
+            "0.94358, 0.944",
+            "0.0123,  0.012",
+            "0.001,   0.001",
+            "0.0004,  <0.001",
+            "0.0,     0.000"
+    })
+    void formatsEpssWithoutClaimingCertainty(double epss, String expected) {
+        assertEquals(expected, TextReport.epssScore(epss));
+    }
 }

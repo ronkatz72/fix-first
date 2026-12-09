@@ -35,6 +35,14 @@ jobs:
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
+      # The fat jar merges the Jackson NOTICE files and keeps one copy of their identical
+      # LICENSE; check that nothing was lost.
+      - name: Check license files in the jar
+        run: |
+          unzip -l target/fix-first.jar | grep -q ' META-INF/LICENSE$'
+          unzip -p target/fix-first.jar META-INF/NOTICE | grep -q 'FastDoubleParser'
+          unzip -p target/fix-first.jar META-INF/NOTICE | grep -q 'Jackson JSON processor'
+
       - name: Run against sample scans
         run: |
           cd src/test/resources/sarif
