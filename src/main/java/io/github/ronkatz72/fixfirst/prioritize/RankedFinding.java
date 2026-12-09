@@ -33,7 +33,16 @@ public record RankedFinding(
     public RankedFinding {
         Objects.requireNonNull(finding, "finding");
         Objects.requireNonNull(priority, "priority");
+        requireProbability(epss, "epss");
+        requireProbability(epssPercentile, "epssPercentile");
         reasons = List.copyOf(Objects.requireNonNullElse(reasons, List.of()));
+    }
+
+    /** Null or a number from 0 to 1. NaN fails both comparisons and is rejected. */
+    private static void requireProbability(Double value, String name) {
+        if (value != null && !(value >= 0.0 && value <= 1.0)) {
+            throw new IllegalArgumentException(name + " must be between 0 and 1, was " + value);
+        }
     }
 
     public boolean inKev() {

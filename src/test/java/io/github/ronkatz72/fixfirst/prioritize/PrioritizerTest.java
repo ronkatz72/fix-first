@@ -156,4 +156,12 @@ class PrioritizerTest {
         assertThrows(IllegalArgumentException.class, () -> new Prioritizer(kev, epss, 1.5));
         assertThrows(IllegalArgumentException.class, () -> new Prioritizer(kev, epss, Double.NaN));
     }
+
+    @ParameterizedTest
+    @CsvSource({"NaN, 0.5", "1.2, 0.5", "0.5, -0.1", "0.5, NaN"})
+    void rankedFindingRejectsInvalidProbabilities(double epssScore, double percentile) {
+        Finding f = finding("x", Severity.LOW, null);
+        assertThrows(IllegalArgumentException.class, () -> new RankedFinding(
+                f, Severity.LOW, null, "CVE-2020-1234", epssScore, percentile, List.of()));
+    }
 }

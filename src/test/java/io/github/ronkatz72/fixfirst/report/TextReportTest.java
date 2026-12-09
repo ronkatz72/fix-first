@@ -146,8 +146,9 @@ class TextReportTest {
         assertEquals(expected, TextReport.topShare(percentile));
     }
 
-    @Test
-    void noPercentileMeansNoTopShare() {
-        assertEquals("", TextReport.topShare(null));
+    @ParameterizedTest
+    @CsvSource(value = {"NULL", "NaN", "1.2", "-0.1", "Infinity", "-Infinity"}, nullValues = "NULL")
+    void invalidOrMissingPercentileGivesNoTopShare(Double percentile) {
+        assertEquals("", TextReport.topShare(percentile));
     }
 }

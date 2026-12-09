@@ -126,7 +126,9 @@ public final class TextReport {
      * percentile still says how rare such a score is.
      */
     static String topShare(Double percentile) {
-        if (percentile == null) {
+        // RankedFinding already rejects these; checked here too so the formatter never turns
+        // an invalid value into a plausible-looking "top 0.1%".
+        if (percentile == null || !(percentile >= 0.0 && percentile <= 1.0)) {
             return "";
         }
         // Round away floating-point noise first: (1 - 0.999) * 100 is 0.1000000000000009.
