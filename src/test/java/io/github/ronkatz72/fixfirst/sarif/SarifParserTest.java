@@ -109,18 +109,44 @@ class SarifParserTest {
     }
 
     @Test
-    void gitleaksFindingsHaveNoSeverityInformation() throws Exception {
+    void leakedSecretsAreRankedEvenThoughGitleaksGivesNoSeverity() throws Exception {
         List<Finding> findings = parser.parse(fixture("gitleaks.sarif"));
 
         assertEquals(2, findings.size());
         Finding aws = findings.get(0);
         assertEquals("gitleaks", aws.tool());
         assertEquals("aws-access-token", aws.ruleId());
-        // Gitleaks writes neither a level nor a score, so the SARIF default applies.
-        // Ranking leaked secrets properly is a job for the prioritization step, not the parser.
-        assertEquals(Severity.MEDIUM, aws.severity());
+        assertEquals(Severity.CRITICAL, aws.severity(), "cloud credentials are critical");
+        assertTrue(aws.securityScore().isEmpty(), "no score is invented");
         assertTrue(aws.cwes().isEmpty());
         assertEquals(new Location("src/main/resources/application.properties", 12), aws.location());
+
+        assertEquals(Severity.HIGH, findings.get(1).severity(), "any other secret is high");
+    }
+
+    @Test
+    void secretScannerLevelIsRespectedWhenPresent() throws Exception {
+        String json = "{\"runs\":[{\"tool\":{\"driver\":{\"name\":\"gitleaks\"}},"
+                + "\"results\":[{\"ruleId\":\"aws-access-token\",\"level\":\"note\"}]}]}";
+        Finding f = parser.parse(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+        assertEquals(Severity.LOW, f.severity(), "we only fill in severity when the scanner gives none");
+    }
+
+    @Test
+    void secretTagMarksAFindingAsSecretForAnyTool() throws Exception {
+        String json = "{\"runs\":[{\"tool\":{\"driver\":{\"name\":\"SomeScanner\",\"rules\":["
+                + "{\"id\":\"hardcoded-token\",\"properties\":{\"tags\":[\"Secret\"]}}]}},"
+                + "\"results\":[{\"ruleId\":\"hardcoded-token\"}]}]}";
+        Finding f = parser.parse(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+        assertEquals(Severity.HIGH, f.severity());
+    }
+
+    @Test
+    void nonSecretFindingWithoutSeverityStaysMedium() throws Exception {
+        String json = "{\"runs\":[{\"tool\":{\"driver\":{\"name\":\"SomeScanner\"}},"
+                + "\"results\":[{\"ruleId\":\"aws-config-drift\"}]}]}";
+        Finding f = parser.parse(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+        assertEquals(Severity.MEDIUM, f.severity(), "an 'aws' rule id alone does not make something a secret");
     }
 
     @Test

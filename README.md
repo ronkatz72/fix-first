@@ -21,9 +21,9 @@ Early development. What works today:
 - [x] Normalize severity across tools (SARIF `level` and the numeric `security-severity` score)
 - [x] Extract CWE and CVE identifiers from rule ids, tags and messages
 - [x] Respect scanner suppressions (inline ignores, baselines, skip annotations)
+- [x] Rank leaked secrets by credential type when the scanner gives no severity
 - [x] Merge several scans into one ranked list
 - [ ] Detect the same issue reported by more than one tool
-- [ ] Rank leaked secrets by type (scanners such as Gitleaks report no severity)
 - [ ] Rank by real-world exploit likelihood ([EPSS](https://www.first.org/epss/))
 - [ ] Flag vulnerabilities known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
 - [ ] Markdown and HTML reports
@@ -78,7 +78,7 @@ real scans, and contain no real code or secrets.
 | Checkmarx One | Code and dependencies | `security-severity` in coarse steps (9.0, 7.0, 4.0 ...). Rule ids like `SQL Injection - <queryId> (sast)`. **No CWE ids.** |
 | Trivy | Dependencies (SCA) | Rule id is the CVE. Score as a string. Location is the manifest, not a code line. |
 | Checkov | Infrastructure as code | Failed checks as `error`. Skipped checks included with a `suppressions` entry. Paths are percent-encoded. |
-| Gitleaks | Secrets | **No level and no score.** The secret itself is in `region.snippet.text`. |
+| Gitleaks | Secrets | **No level and no score**, so fix-first ranks by credential type. The secret itself is in `region.snippet.text`. |
 
 ## How severity is normalized
 
@@ -86,9 +86,17 @@ real scans, and contain no real code or secrets.
 |---|---|
 | `security-severity` score (preferred) | ≥ 9.0 critical, ≥ 7.0 high, ≥ 4.0 medium, ≥ 0.1 low, else info. Same thresholds as GitHub code scanning. |
 | SARIF `level` (fallback) | `error` → high, `warning` → medium, `note` → low, `none` → info |
-| Neither present | SARIF default level `warning` → medium |
+| Neither present, secret scanner | Cloud provider keys, private keys and GitHub/GitLab tokens → critical; any other secret → high. See below. |
+| Neither present, anything else | SARIF default level `warning` → medium |
 
 A score on the result overrides a score on the rule. Scores outside 0.0 - 10.0 are ignored.
+
+**Leaked secrets.** Secret scanners such as Gitleaks write no level and no score, so the SARIF
+default would rank every leaked credential as medium. fix-first fills in the severity, but only
+when the scanner gave none, and only for findings from a known secret scanner (Gitleaks,
+TruffleHog, detect-secrets, ggshield) or a rule tagged `secret`. The credential type is read
+from the rule id. This is a heuristic, and it errs on the side of urgency: these scanners do
+not check whether a secret is still valid, so a revoked key ranks the same as a live one.
 
 ## Security considerations
 
