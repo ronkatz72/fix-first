@@ -1,6 +1,6 @@
 package io.github.ronkatz72.fixfirst.model;
 
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -23,45 +23,36 @@ import java.util.regex.Pattern;
  * to make: reviewing a dead key costs minutes, missing a live one can cost far more.
  *
  * <h2>Matching</h2>
- * Names and rule ids are split into words on every character that is not a letter or digit,
- * then compared word by word, never as raw substrings:
- * <ul>
- *   <li>a scanner name must appear as whole words, so "gitleaks" matches "gitleaks" and
- *       "Gitleaks v8" but not "notgitleaksish"</li>
- *   <li>a one-word credential kind must start a word. This covers both rule id styles in use:
- *       Gitleaks {@code aws-access-token} (word "aws") and TruffleHog {@code GitHubOauth2}
- *       (word "githuboauth2" starts with "github"), while "laws" or "rawsql" do not match "aws"</li>
- *   <li>a multi-word kind must appear as consecutive whole words, as in {@code private-key};
- *       the camel-case form {@code PrivateKey} is one word and listed separately</li>
- * </ul>
+ * Scanners name things in different styles: Gitleaks uses {@code aws-access-token}, TruffleHog
+ * uses {@code GitHubOauth2} or {@code SnowflakePrivateKey}. To match all of them without raw
+ * substring matching:
+ * <ol>
+ *   <li>the text is split into words on non-alphanumeric characters and on camel-case
+ *       boundaries, keeping acronyms together ({@code GCPApplication} gives "gcp",
+ *       "application"), then lower-cased</li>
+ *   <li>a name matches when some run of consecutive words, joined, is exactly that name</li>
+ * </ol>
+ * So "github" matches {@code github-pat} (one word) and {@code GitHubOauth2} ("git" + "hub"),
+ * "privatekey" matches {@code private-key}, {@code PrivateKey} and {@code FooPrivateKey}, while
+ * {@code laws}, {@code rawsql} or {@code awsome} do not match "aws".
  */
 public final class Secrets {
 
-    private static final Pattern NON_ALPHANUMERIC = Pattern.compile("[^a-z0-9]+");
+    /** Splits on non-alphanumerics, lower-to-upper transitions, and the end of an acronym. */
+    private static final Pattern WORD_BOUNDARY = Pattern.compile(
+            "[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
 
-    /** Scanner names as whole words. "detect-secrets" is two words, so it is a phrase. */
-    private static final List<List<String>> SECRET_SCANNERS = List.of(
-            List.of("gitleaks"),
-            List.of("trufflehog"),
-            List.of("detect", "secrets"),
-            List.of("ggshield"),
-            List.of("gitguardian"));
+    /** Longest run of words joined to form one name ("detect"+"secrets", "google"+"cloud"). */
+    private static final int MAX_RUN = 3;
+
+    private static final List<String> SECRET_SCANNERS = List.of(
+            "gitleaks", "trufflehog", "detectsecrets", "ggshield", "gitguardian");
 
     private static final Set<String> SECRET_TAGS = Set.of("secret", "secrets");
 
-    /**
-     * Credentials that give direct access to infrastructure or code. Single words match the
-     * start of a word; phrases must appear as consecutive whole words.
-     */
-    private static final List<List<String>> CRITICAL_KINDS = List.of(
-            List.of("aws"),
-            List.of("gcp"),
-            List.of("google", "cloud"),
-            List.of("azure"),
-            List.of("private", "key"),
-            List.of("privatekey"),
-            List.of("github"),
-            List.of("gitlab"));
+    /** Credentials that give direct access to infrastructure or code. */
+    private static final List<String> CRITICAL_KINDS = List.of(
+            "aws", "gcp", "googlecloud", "azure", "privatekey", "github", "gitlab");
 
     private Secrets() {
     }
@@ -71,11 +62,8 @@ public final class Secrets {
      * secret. Null arguments are treated as empty.
      */
     public static boolean isSecretFinding(String tool, Iterable<String> tags) {
-        List<String> toolWords = words(tool);
-        for (List<String> scanner : SECRET_SCANNERS) {
-            if (containsPhrase(toolWords, scanner)) {
-                return true;
-            }
+        if (matchesAny(words(tool), SECRET_SCANNERS)) {
+            return true;
         }
         if (tags != null) {
             for (String tag : tags) {
@@ -91,31 +79,34 @@ public final class Secrets {
      * Severity for a secret finding based on its rule id. A null or empty id gives HIGH.
      */
     public static Severity severityFor(String ruleId) {
-        List<String> idWords = words(ruleId);
-        for (List<String> kind : CRITICAL_KINDS) {
-            boolean match = kind.size() == 1
-                    ? idWords.stream().anyMatch(word -> word.startsWith(kind.get(0)))
-                    : containsPhrase(idWords, kind);
-            if (match) {
-                return Severity.CRITICAL;
-            }
-        }
-        return Severity.HIGH;
+        return matchesAny(words(ruleId), CRITICAL_KINDS) ? Severity.CRITICAL : Severity.HIGH;
     }
 
+    /**
+     * Splits text into lower-case words on non-alphanumeric characters and camel-case
+     * boundaries. Acronyms stay together: "GCPApplication" gives "gcp", "application".
+     */
     static List<String> words(String text) {
         if (text == null || text.isBlank()) {
             return List.of();
         }
-        return Arrays.stream(NON_ALPHANUMERIC.split(text.toLowerCase(Locale.ROOT)))
-                .filter(word -> !word.isEmpty())
-                .toList();
+        List<String> words = new ArrayList<>();
+        for (String word : WORD_BOUNDARY.split(text)) {
+            if (!word.isEmpty()) {
+                words.add(word.toLowerCase(Locale.ROOT));
+            }
+        }
+        return words;
     }
 
-    private static boolean containsPhrase(List<String> words, List<String> phrase) {
-        for (int start = 0; start + phrase.size() <= words.size(); start++) {
-            if (words.subList(start, start + phrase.size()).equals(phrase)) {
-                return true;
+    private static boolean matchesAny(List<String> words, List<String> names) {
+        for (int start = 0; start < words.size(); start++) {
+            StringBuilder joined = new StringBuilder();
+            for (int end = start; end < words.size() && end < start + MAX_RUN; end++) {
+                joined.append(words.get(end));
+                if (names.contains(joined.toString())) {
+                    return true;
+                }
             }
         }
         return false;
