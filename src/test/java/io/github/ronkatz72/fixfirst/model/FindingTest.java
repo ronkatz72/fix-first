@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FindingTest {
 
     private static Finding withScore(Double score) {
-        return new Finding("Test", "rule", Severity.HIGH, score, "msg", Location.UNKNOWN, Set.of(), Set.of());
+        return new Finding("Test", "rule", Severity.HIGH, score, "msg", Location.UNKNOWN, Set.of(), Set.of(), false);
     }
 
     @ParameterizedTest
@@ -36,7 +36,7 @@ class FindingTest {
 
     @Test
     void nullFieldsGetSafeDefaults() {
-        Finding f = new Finding(null, null, Severity.LOW, null, null, null, null, null);
+        Finding f = new Finding(null, null, Severity.LOW, null, null, null, null, null, false);
         assertEquals("unknown", f.tool());
         assertEquals("unknown", f.ruleId());
         assertEquals("", f.message());
@@ -48,6 +48,6 @@ class FindingTest {
     @Test
     void severityIsRequired() {
         assertThrows(NullPointerException.class,
-                () -> new Finding("t", "r", null, null, "m", Location.UNKNOWN, Set.of(), Set.of()));
+                () -> new Finding("t", "r", null, null, "m", Location.UNKNOWN, Set.of(), Set.of(), false));
     }
 }

@@ -16,6 +16,8 @@ import java.util.Set;
  * @param location         where it was found
  * @param cwes             CWE identifiers, normalized as "CWE-89"
  * @param cves             CVE identifiers, normalized as "CVE-2021-44228"
+ * @param suppressed       true when the scanner reports the finding as suppressed (for example an
+ *                         inline ignore comment or a baseline exception), see SARIF {@code suppressions}
  */
 public record Finding(
         String tool,
@@ -25,7 +27,8 @@ public record Finding(
         String message,
         Location location,
         Set<String> cwes,
-        Set<String> cves) {
+        Set<String> cves,
+        boolean suppressed) {
 
     public Finding {
         tool = Objects.requireNonNullElse(tool, "unknown");
