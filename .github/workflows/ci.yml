@@ -146,14 +146,3 @@ jobs:
           $out = powershell -NoProfile -ExecutionPolicy Bypass -File .\fix-first.ps1 src\test\resources\sarif\trivy.sarif | Out-String
           Write-Host $out
           if (-not $out.Contains('Exploitation data: CISA KEV')) { throw 'no live exploitation data in the output' }
-
-  # TEMPORARY: prints the hashes of the pinned Maven distribution so the SHA-256 can be
-  # checked against the SHA-512 that Maven Central publishes. Removed before merge.
-  maven-hash:
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          url=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.zip
-          curl -fsSL -o maven.zip "$url"
-          sha256sum maven.zip
-          sha512sum maven.zip
