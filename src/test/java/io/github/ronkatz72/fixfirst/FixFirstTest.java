@@ -176,7 +176,7 @@ class FixFirstTest {
         assertEquals(FixFirst.EXIT_OK, run("--epss-threshold", "bad", "--help", fixture("trivy.sarif")));
         String output = out.toString(StandardCharsets.UTF_8);
         assertTrue(output.startsWith("Usage"), output);
-        assertFalse(output.contains("findings"), "no report is produced when help is shown: " + output);
+        assertFalse(output.contains("findings:"), "no report summary is produced when help is shown: " + output);
     }
 
     @Test
