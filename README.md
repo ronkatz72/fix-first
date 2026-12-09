@@ -11,11 +11,34 @@ morning: *what do we fix first?*
 
 `fix-first` reads the standard output format most scanners share
 ([SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)),
-normalizes the findings into one list, and ranks them.
+normalizes the findings into one list, and ranks them by real-world exploitation: whether a
+vulnerability is known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
+and how likely it is to be ([EPSS](https://www.first.org/epss/)).
+
+## Why another tool?
+
+Vulnerability management platforms, such as the open-source
+[DefectDojo](https://github.com/DefectDojo/django-DefectDojo) or commercial ASPM products,
+collect findings from many scanners into a central server with a database, users and
+workflows. That is the right choice for a security team tracking a whole portfolio over time.
+
+fix-first does one narrower job, at the other end of the pipeline:
+
+- **One command, no infrastructure.** A single jar. No server, database or account to set up.
+- **Runs where the code is built.** In a CI job or on a laptop, on the scan results of that
+  build, and prints the answer next to the build log.
+- **Explains its ranking.** Every change from the scanner's severity comes with a reason, such
+  as "in CISA KEV since 2021-12-10, used in ransomware campaigns".
+- **Reproducible and offline.** All inputs, including the KEV and EPSS data, are files. The
+  same inputs always give the same ranking, also in air-gapped environments.
+- **Treats scanner output as untrusted.** See [security considerations](#security-considerations).
+
+It can complement a platform rather than replace it: a developer sees what to fix first in
+the build, while the platform keeps the long-term record.
 
 ## Status
 
-Early development. What works today:
+Active development. What works today:
 
 - [x] Read SARIF from any scanner (see [tested scanners](#tested-scanners))
 - [x] Normalize severity across tools (SARIF `level` and the numeric `security-severity` score)
