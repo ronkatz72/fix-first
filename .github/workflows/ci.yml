@@ -40,21 +40,36 @@ jobs:
             semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
             trivy.sarif checkov.sarif gitleaks.sarif
 
-      # Same scans, ranked with today's real CISA KEV catalog and EPSS scores. The report is
-      # shown on the run's summary page. A feed outage must not fail the build, hence
-      # continue-on-error; the unit tests above already cover the logic with fixed data.
+      - name: Lint the bash wrapper
+        run: shellcheck fix-first.sh
+
+      # Both wrapper scripts with fixed data: offline mode and a pre-filled cache, so the
+      # result does not depend on the live feeds.
+      - name: Test wrapper scripts offline
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fixture-cache
+        run: |
+          mkdir -p "$FIX_FIRST_CACHE"
+          cp src/test/resources/intel/kev.json "$FIX_FIRST_CACHE/kev.json"
+          gzip -c src/test/resources/intel/epss.csv > "$FIX_FIRST_CACHE/epss.csv.gz"
+          for runner in "./fix-first.sh" "pwsh -NoProfile -File ./fix-first.ps1"; do
+            echo "== $runner"
+            $runner src/test/resources/sarif/trivy.sarif | tee "$RUNNER_TEMP/out.txt"
+            grep -q "1 known to be exploited (CISA KEV)" "$RUNNER_TEMP/out.txt"
+            grep -q "EPSS 0.944 (top 0.1%)" "$RUNNER_TEMP/out.txt"
+          done
+
+      # Same scans, ranked with today's real CISA KEV catalog and EPSS scores, downloaded by
+      # the wrapper scripts. The report is shown on the run's summary page. A feed outage
+      # must not fail the build, hence continue-on-error; the steps above cover the logic.
       - name: Rank sample scans with live exploitation data
         continue-on-error: true
+        env:
+          FIX_FIRST_CACHE: ${{ runner.temp }}/live-cache
         run: |
-          mkdir -p "$RUNNER_TEMP/intel"
-          cd "$RUNNER_TEMP/intel"
-          curl -sSfL --max-time 60 --max-filesize 52428800 -o kev.json \
-            https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
-          curl -sSfL --max-time 60 --max-filesize 52428800 -o epss.csv.gz \
-            https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
-          cd "$GITHUB_WORKSPACE/src/test/resources/sarif"
-          java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" \
-            --kev "$RUNNER_TEMP/intel/kev.json" --epss "$RUNNER_TEMP/intel/epss.csv.gz" \
+          cd src/test/resources/sarif
+          "$GITHUB_WORKSPACE/fix-first.sh" \
             semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
             trivy.sarif checkov.sarif gitleaks.sarif > "$RUNNER_TEMP/report.txt"
           cat "$RUNNER_TEMP/report.txt"
@@ -67,3 +82,12 @@ jobs:
             cat "$RUNNER_TEMP/report.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The PowerShell script's download path, with its own empty cache.
+      - name: Live download with the PowerShell wrapper
+        continue-on-error: true
+        env:
+          FIX_FIRST_CACHE: ${{ runner.temp }}/live-cache-pwsh
+        run: |
+          pwsh -NoProfile -File ./fix-first.ps1 src/test/resources/sarif/trivy.sarif | tee "$RUNNER_TEMP/pwsh.txt"
+          grep -q "Exploitation data: CISA KEV" "$RUNNER_TEMP/pwsh.txt"

@@ -55,12 +55,39 @@ Active development. What works today:
 
 ## Usage
 
-Requires Java 21.
+Requires Java 21. Build once with `mvn package`, then run one of the wrapper scripts:
 
 ```bash
-mvn verify
+./fix-first.sh semgrep.sarif trivy.sarif gitleaks.sarif        # Linux, macOS, Git Bash, WSL
+```
+```powershell
+.\fix-first.ps1 semgrep.sarif trivy.sarif gitleaks.sarif       # Windows PowerShell or PowerShell 7
+```
 
-# Exploitation data, refreshed daily by CISA and FIRST
+If Windows refuses to run the script because of the execution policy, run it once as
+`powershell -ExecutionPolicy Bypass -File .\fix-first.ps1 ...`, or unblock it with
+`Unblock-File .\fix-first.ps1` after checking its contents.
+
+The scripts download today's CISA KEV catalog and EPSS scores into a cache directory (once a
+day, over HTTPS, size and time limited) and pass them to the tool. Every other argument goes
+through unchanged. If a download fails, they fall back to the cached copy and say so.
+
+| Variable | Effect |
+|---|---|
+| `FIX_FIRST_OFFLINE=1` | Never download. Use cached files if present, otherwise rank without them. |
+| `FIX_FIRST_CACHE` | Cache directory. Default `~/.cache/fix-first`, or `%LOCALAPPDATA%\fix-first` on Windows. |
+| `FIX_FIRST_JAR` | Path to the jar. Default `target/fix-first.jar` next to the script. |
+| `FIX_FIRST_KEV_URL`, `FIX_FIRST_EPSS_URL` | HTTPS mirrors, for networks that cannot reach the sources. |
+
+The scripts never pick up data files from the current directory. In CI that directory is
+usually the repository being scanned, and files committed there should not be able to change
+the ranking.
+
+### Running the jar directly
+
+The tool itself makes no network connections. It only reads the files you give it:
+
+```bash
 curl -sSfLO https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
 curl -sSfLO https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
 
@@ -70,9 +97,9 @@ java -jar target/fix-first.jar \
   semgrep.sarif trivy.sarif gitleaks.sarif
 ```
 
-The data files are optional. Without them, findings are ranked by severity alone. They are
-read from disk rather than downloaded by the tool, so it works offline and in air-gapped
-environments, and a run is reproducible from its inputs.
+The data files are optional. Without them, findings are ranked by severity alone. Because
+the data is read from disk, the tool works in air-gapped environments (copy the files in),
+and a run is reproducible from its inputs.
 
 Options:
 
