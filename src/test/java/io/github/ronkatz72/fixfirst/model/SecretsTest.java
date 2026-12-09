@@ -22,7 +22,12 @@ class SecretsTest {
             "gitlab-pat,               CRITICAL",
             "slack-webhook-url,        HIGH",
             "generic-api-key,          HIGH",
-            "stripe-access-token,      HIGH"
+            "stripe-access-token,      HIGH",
+            "GitHubOauth2,             CRITICAL",
+            "PrivateKey,               CRITICAL",
+            "AWS,                      CRITICAL",
+            "GCPApplicationDefaultCredentials, CRITICAL",
+            "Slack,                    HIGH"
     })
     void ranksByCredentialType(String ruleId, Severity expected) {
         assertEquals(expected, Secrets.severityFor(ruleId));
@@ -40,5 +45,37 @@ class SecretsTest {
     void recognizesSecretTags() {
         assertTrue(Secrets.isSecretFinding("Semgrep OSS", List.of("security", "secrets")));
         assertFalse(Secrets.isSecretFinding("Semgrep OSS", List.of("security", "secret-sauce")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "laws-firm-api-key",
+            "rawsql-connection-string",
+            "keyprivate-token",
+            "my-gcloud-thing",
+            "hubgit-token"
+    })
+    void doesNotMatchKindsInsideOtherWords(String ruleId) {
+        assertEquals(Severity.HIGH, Secrets.severityFor(ruleId));
+    }
+
+    @Test
+    void scannerNamesMatchWholeWordsOnly() {
+        assertTrue(Secrets.isSecretFinding("Gitleaks v8", List.of()));
+        assertFalse(Secrets.isSecretFinding("notgitleaksish", List.of()));
+        assertFalse(Secrets.isSecretFinding("detect", List.of()), "half of a two-word name is not enough");
+    }
+
+    @Test
+    void nullsAreTreatedAsEmpty() {
+        assertFalse(Secrets.isSecretFinding(null, null));
+        assertEquals(Severity.HIGH, Secrets.severityFor(null));
+        assertEquals(Severity.HIGH, Secrets.severityFor(""));
+    }
+
+    @Test
+    void splitsOnAnyNonAlphanumericCharacter() {
+        assertEquals(List.of("aws", "access", "token"), Secrets.words("AWS_access-token"));
+        assertEquals(List.of(), Secrets.words("  "));
     }
 }

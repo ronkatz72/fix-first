@@ -48,12 +48,13 @@ public final class TextReport {
 
     /**
      * @param includeSuppressed when false (the default), findings the scanner marked as suppressed
-     *                          are counted in the summary but not listed
+     *                          are counted but not listed. When true they are listed in a
+     *                          separate section after the ranked list, without a rank, so the
+     *                          ranked list always matches the counts in the summary.
      */
     public static void print(List<Finding> findings, PrintStream out, boolean includeSuppressed) {
         List<Finding> active = findings.stream().filter(f -> !f.suppressed()).sorted(ORDER).toList();
-        long suppressed = findings.size() - active.size();
-        List<Finding> shown = includeSuppressed ? findings.stream().sorted(ORDER).toList() : active;
+        List<Finding> suppressed = findings.stream().filter(Finding::suppressed).sorted(ORDER).toList();
 
         Map<Severity, Integer> counts = new EnumMap<>(Severity.class);
         for (Severity s : Severity.values()) {
@@ -65,28 +66,38 @@ public final class TextReport {
                 active.size(),
                 counts.get(Severity.CRITICAL), counts.get(Severity.HIGH), counts.get(Severity.MEDIUM),
                 counts.get(Severity.LOW), counts.get(Severity.INFO));
-        if (suppressed > 0) {
+        if (!suppressed.isEmpty()) {
             out.printf(includeSuppressed
-                            ? "%d suppressed by the scanner, listed below and marked [suppressed]%n"
-                            : "%d suppressed by the scanner, not listed (use --include-suppressed)%n",
-                    suppressed);
+                            ? "%d more suppressed by the scanner, listed separately at the end%n"
+                            : "%d more suppressed by the scanner, not listed (use --include-suppressed)%n",
+                    suppressed.size());
         }
         out.println();
 
         int rank = 1;
-        for (Finding f : shown) {
-            String score = f.securitySeverity() != null
-                    ? String.format(Locale.ROOT, "%.1f", f.securitySeverity())
-                    : "-";
-            out.printf("%3d. %-8s %4s  [%s] %s%s%n", rank++, f.severity(), score,
-                    clean(f.tool()), clean(f.ruleId()), f.suppressed() ? " [suppressed]" : "");
-            out.printf("     %s%n", clean(f.location().toString()));
-            if (!f.cves().isEmpty() || !f.cwes().isEmpty()) {
-                out.printf("     %s%n", Stream.concat(f.cves().stream().sorted(NATURAL), f.cwes().stream().sorted(NATURAL))
-                        .collect(Collectors.joining(" ")));
-            }
-            out.printf("     %s%n", oneLine(f.message()));
+        for (Finding f : active) {
+            printFinding(out, String.format(Locale.ROOT, "%3d.", rank++), f);
         }
+
+        if (includeSuppressed && !suppressed.isEmpty()) {
+            out.printf("%nSuppressed by the scanner (%d), not ranked:%n%n", suppressed.size());
+            for (Finding f : suppressed) {
+                printFinding(out, "   -", f);
+            }
+        }
+    }
+
+    private static void printFinding(PrintStream out, String marker, Finding f) {
+        String score = f.securitySeverity() != null
+                ? String.format(Locale.ROOT, "%.1f", f.securitySeverity())
+                : "-";
+        out.printf("%s %-8s %4s  [%s] %s%n", marker, f.severity(), score, clean(f.tool()), clean(f.ruleId()));
+        out.printf("     %s%n", clean(f.location().toString()));
+        if (!f.cves().isEmpty() || !f.cwes().isEmpty()) {
+            out.printf("     %s%n", Stream.concat(f.cves().stream().sorted(NATURAL), f.cwes().stream().sorted(NATURAL))
+                    .collect(Collectors.joining(" ")));
+        }
+        out.printf("     %s%n", oneLine(f.message()));
     }
 
     private static String naturalKey(String id) {

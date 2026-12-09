@@ -105,10 +105,11 @@ class FixFirstTest {
         assertEquals(FixFirst.EXIT_OK, run(fixture("checkov.sarif")));
         String hidden = out.toString(StandardCharsets.UTF_8);
         assertFalse(hidden.contains("CKV_AWS_18"), hidden);
-        assertTrue(hidden.contains("1 suppressed by the scanner"), hidden);
+        assertTrue(hidden.contains("1 more suppressed by the scanner"), hidden);
 
         out.reset();
         assertEquals(FixFirst.EXIT_OK, run("--include-suppressed", fixture("checkov.sarif")));
-        assertTrue(out.toString(StandardCharsets.UTF_8).contains("CKV_AWS_18 [suppressed]"));
+        String shown = out.toString(StandardCharsets.UTF_8);
+        assertTrue(shown.indexOf("CKV_AWS_18") > shown.indexOf("Suppressed by the scanner (1)"), shown);
     }
 }

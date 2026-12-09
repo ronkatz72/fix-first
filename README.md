@@ -43,7 +43,7 @@ Options:
 
 | Option | Effect |
 |---|---|
-| `--include-suppressed` | Also list findings the scanner marked as suppressed. By default they are counted but not listed. |
+| `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
 | `-h`, `--help` | Show help. |
 | `--` | Treat every following argument as a file name. |
 

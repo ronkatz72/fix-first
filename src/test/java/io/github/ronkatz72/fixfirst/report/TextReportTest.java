@@ -82,17 +82,24 @@ class TextReportTest {
                 false);
 
         assertTrue(out.startsWith("1 findings: 0 critical, 1 high"), "suppressed findings are not counted: " + out);
-        assertTrue(out.contains("1 suppressed by the scanner, not listed"), out);
+        assertTrue(out.contains("1 more suppressed by the scanner, not listed"), out);
         assertFalse(out.contains("ignored"), out);
     }
 
     @Test
-    void listsSuppressedFindingsWhenAsked() {
-        String out = render(List.of(finding("active", Severity.HIGH, -1), finding("ignored", Severity.CRITICAL, 9.5, true)),
+    void listsSuppressedFindingsSeparatelyWithoutARank() {
+        String out = render(List.of(
+                        finding("active", Severity.HIGH, -1),
+                        finding("ignored", Severity.CRITICAL, 9.5, true)),
                 true);
 
-        assertTrue(out.startsWith("1 findings: 0 critical, 1 high"), "the summary still counts only active findings: " + out);
-        assertTrue(out.contains("ignored [suppressed]"), out);
+        assertTrue(out.startsWith("1 findings: 0 critical, 1 high"), out);
+        assertTrue(out.contains("1 more suppressed by the scanner, listed separately at the end"), out);
+
+        int section = out.indexOf("Suppressed by the scanner (1), not ranked:");
+        assertTrue(section > out.indexOf("active"), "the suppressed section comes after the ranked list: " + out);
+        assertTrue(out.indexOf("ignored") > section, "the suppressed finding is in that section: " + out);
+        assertFalse(out.contains("  2."), "only active findings get a rank: " + out);
     }
 
     @Test
