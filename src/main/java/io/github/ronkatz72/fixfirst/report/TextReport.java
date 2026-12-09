@@ -2,35 +2,22 @@ package io.github.ronkatz72.fixfirst.report;
 
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
+import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
+import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
- * Plain-text report for the terminal: a summary by severity, then one line per finding,
- * most important first.
+ * Plain-text report for the terminal: a summary, then the findings in the order to fix them.
  */
 public final class TextReport {
-
-    /**
-     * Current ordering: severity, then the numeric score, then location so that output is
-     * stable between runs. Exploit likelihood (EPSS) and known exploitation (CISA KEV) will
-     * be added on top of this.
-     */
-    public static final Comparator<Finding> ORDER = Comparator
-            .comparing(Finding::severity)
-            .thenComparing(f -> f.securityScore().orElse(-1.0), Comparator.reverseOrder())
-            .thenComparing(f -> f.location().uri())
-            .thenComparingInt(f -> f.location().startLine())
-            .thenComparing(Finding::tool)
-            .thenComparing(Finding::ruleId);
 
     private static final int MAX_MESSAGE = 100;
 
@@ -42,30 +29,46 @@ public final class TextReport {
     private TextReport() {
     }
 
+    /** Prints findings ranked by severity alone, without exploitation data. */
     public static void print(List<Finding> findings, PrintStream out) {
         print(findings, out, false);
     }
 
+    /** Prints findings ranked by severity alone, without exploitation data. */
+    public static void print(List<Finding> findings, PrintStream out, boolean includeSuppressed) {
+        print(Prioritizer.withoutIntel().rank(findings), out, includeSuppressed, "");
+    }
+
     /**
+     * @param ranked            findings in the order to fix them, as returned by {@link Prioritizer#rank}
      * @param includeSuppressed when false (the default), findings the scanner marked as suppressed
      *                          are counted but not listed. When true they are listed in a
      *                          separate section after the ranked list, without a rank, so the
      *                          ranked list always matches the counts in the summary.
+     * @param intelSummary      one line describing the exploitation data used, or empty if none
      */
-    public static void print(List<Finding> findings, PrintStream out, boolean includeSuppressed) {
-        List<Finding> active = findings.stream().filter(f -> !f.suppressed()).sorted(ORDER).toList();
-        List<Finding> suppressed = findings.stream().filter(Finding::suppressed).sorted(ORDER).toList();
+    public static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
+                             String intelSummary) {
+        List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
+        List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
 
         Map<Severity, Integer> counts = new EnumMap<>(Severity.class);
         for (Severity s : Severity.values()) {
             counts.put(s, 0);
         }
-        active.forEach(f -> counts.merge(f.severity(), 1, Integer::sum));
+        active.forEach(r -> counts.merge(r.priority(), 1, Integer::sum));
 
         out.printf("%d findings: %d critical, %d high, %d medium, %d low, %d info%n",
                 active.size(),
                 counts.get(Severity.CRITICAL), counts.get(Severity.HIGH), counts.get(Severity.MEDIUM),
                 counts.get(Severity.LOW), counts.get(Severity.INFO));
+        if (!intelSummary.isEmpty()) {
+            long inKev = active.stream().filter(RankedFinding::inKev).count();
+            long raised = active.stream().filter(RankedFinding::raised).count();
+            out.printf("%d known to be exploited (CISA KEV), %d raised in priority by exploitation data%n",
+                    inKev, raised);
+            out.printf("Exploitation data: %s%n", clean(intelSummary));
+        }
         if (!suppressed.isEmpty()) {
             out.printf(includeSuppressed
                             ? "%d more suppressed by the scanner, listed separately at the end%n"
@@ -75,27 +78,41 @@ public final class TextReport {
         out.println();
 
         int rank = 1;
-        for (Finding f : active) {
-            printFinding(out, String.format(Locale.ROOT, "%3d.", rank++), f);
+        for (RankedFinding r : active) {
+            printFinding(out, String.format(Locale.ROOT, "%3d.", rank++), r);
         }
 
         if (includeSuppressed && !suppressed.isEmpty()) {
             out.printf("%nSuppressed by the scanner (%d), not ranked:%n%n", suppressed.size());
-            for (Finding f : suppressed) {
-                printFinding(out, "   -", f);
+            for (RankedFinding r : suppressed) {
+                printFinding(out, "   -", r);
             }
         }
     }
 
-    private static void printFinding(PrintStream out, String marker, Finding f) {
+    private static void printFinding(PrintStream out, String marker, RankedFinding r) {
+        Finding f = r.finding();
         String score = f.securitySeverity() != null
                 ? String.format(Locale.ROOT, "%.1f", f.securitySeverity())
                 : "-";
-        out.printf("%s %-8s %4s  [%s] %s%n", marker, f.severity(), score, clean(f.tool()), clean(f.ruleId()));
+        out.printf("%s %-8s %4s  [%s] %s%n", marker, r.priority(), score, clean(f.tool()), clean(f.ruleId()));
         out.printf("     %s%n", clean(f.location().toString()));
-        if (!f.cves().isEmpty() || !f.cwes().isEmpty()) {
-            out.printf("     %s%n", Stream.concat(f.cves().stream().sorted(NATURAL), f.cwes().stream().sorted(NATURAL))
-                    .collect(Collectors.joining(" ")));
+
+        List<String> tags = new ArrayList<>();
+        f.cves().stream().sorted(NATURAL).forEach(tags::add);
+        f.cwes().stream().sorted(NATURAL).forEach(tags::add);
+        if (r.inKev()) {
+            tags.add("KEV");
+        }
+        if (r.epss() != null) {
+            tags.add(String.format(Locale.ROOT, "EPSS %.3f", r.epss()));
+        }
+        if (!tags.isEmpty()) {
+            out.printf("     %s%n", String.join("  ", tags));
+        }
+        if (!r.reasons().isEmpty()) {
+            String from = r.raised() ? "raised from " + f.severity() + ": " : "";
+            out.printf("     why: %s%s%n", from, String.join("; ", r.reasons()));
         }
         out.printf("     %s%n", oneLine(f.message()));
     }
