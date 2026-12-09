@@ -33,6 +33,8 @@ import java.util.TreeSet;
  *
  * <p>Order: priority; then KEV entries first, those used in ransomware before others; then
  * higher EPSS; then the scanner's numeric score; then location, so output is stable.
+ * KEV comes before EPSS because it is evidence (exploitation has been observed), while EPSS
+ * is a prediction. A KEV finding with EPSS 0.996 therefore precedes a non-KEV one with 0.999.
  */
 public final class Prioritizer {
 
@@ -86,14 +88,16 @@ public final class Prioritizer {
         KevCatalog.Entry kevEntry = null;
         String epssCve = null;
         Double maxEpss = null;
+        Double percentile = null;
         for (String cve : new TreeSet<>(finding.cves())) {
             KevCatalog.Entry entry = kev.lookup(cve).orElse(null);
             if (entry != null && (kevEntry == null || (entry.ransomware() && !kevEntry.ransomware()))) {
                 kevEntry = entry;
             }
-            Double score = epss.lookup(cve).map(EpssScores.Score::epss).orElse(null);
-            if (score != null && (maxEpss == null || score > maxEpss)) {
-                maxEpss = score;
+            EpssScores.Score score = epss.lookup(cve).orElse(null);
+            if (score != null && (maxEpss == null || score.epss() > maxEpss)) {
+                maxEpss = score.epss();
+                percentile = score.percentile();
                 epssCve = cve;
             }
         }
@@ -121,7 +125,7 @@ public final class Prioritizer {
                     maxEpss, BigDecimal.valueOf(epssThreshold).stripTrailingZeros().toPlainString()));
         }
 
-        return new RankedFinding(finding, priority, kevEntry, epssCve, maxEpss, reasons);
+        return new RankedFinding(finding, priority, kevEntry, epssCve, maxEpss, percentile, reasons);
     }
 
     /** One level more urgent; CRITICAL stays CRITICAL. */

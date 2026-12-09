@@ -17,6 +17,8 @@ import java.util.Objects;
  * @param kev      the CISA KEV entry for one of the finding's CVEs, or null
  * @param epssCve  the CVE whose EPSS score is shown (the highest one), or null
  * @param epss     that CVE's EPSS score, or null
+ * @param epssPercentile that CVE's EPSS percentile (share of CVEs with the same or a lower
+ *                 score), or null
  * @param reasons  human readable explanations of why the priority differs from the severity
  */
 public record RankedFinding(
@@ -25,6 +27,7 @@ public record RankedFinding(
         KevCatalog.Entry kev,
         String epssCve,
         Double epss,
+        Double epssPercentile,
         List<String> reasons) {
 
     public RankedFinding {

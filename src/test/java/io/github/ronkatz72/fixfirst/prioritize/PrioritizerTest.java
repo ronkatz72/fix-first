@@ -120,6 +120,7 @@ class PrioritizerTest {
         assertEquals("CVE-2022-22965", r.kev().cve());
         assertTrue(r.reasons().get(0).contains("(CVE-2022-22965)"), "names the CVE when there are several");
         assertEquals(0.94412, r.epss(), "highest EPSS of the three");
+        assertEquals(0.99971, r.epssPercentile(), "percentile of the same CVE as the shown score");
     }
 
     @Test
