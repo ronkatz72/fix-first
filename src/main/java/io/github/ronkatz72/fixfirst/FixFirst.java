@@ -31,9 +31,11 @@ public final class FixFirst {
             the findings ordered by what to fix first.
 
             Options:
-              -h, --help   Show this help and exit.
-              --           Treat every following argument as a file, even if
-                           it starts with '-'.
+              --include-suppressed   Also list findings the scanner marked as
+                                     suppressed (ignore comments, baselines).
+              -h, --help             Show this help and exit.
+              --                     Treat every following argument as a file,
+                                     even if it starts with '-'.
             """;
 
     private FixFirst() {
@@ -47,6 +49,7 @@ public final class FixFirst {
         List<String> files = new ArrayList<>();
         boolean optionsEnded = false;
         boolean help = false;
+        boolean includeSuppressed = false;
         String unknownOption = null;
         for (String arg : args) {
             if (optionsEnded || !arg.startsWith("-")) {
@@ -55,6 +58,8 @@ public final class FixFirst {
                 optionsEnded = true;
             } else if ("-h".equals(arg) || "--help".equals(arg)) {
                 help = true;
+            } else if ("--include-suppressed".equals(arg)) {
+                includeSuppressed = true;
             } else if (unknownOption == null) {
                 unknownOption = arg;
             }
@@ -90,7 +95,7 @@ public final class FixFirst {
             }
         }
 
-        TextReport.print(findings, out);
+        TextReport.print(findings, out, includeSuppressed);
         return EXIT_OK;
     }
 }

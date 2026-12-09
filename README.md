@@ -17,15 +17,18 @@ normalizes the findings into one list, and ranks them.
 
 Early development. What works today:
 
-- [x] Read SARIF from any scanner (tested with Semgrep, Trivy and CodeQL style output)
+- [x] Read SARIF from any scanner (see [tested scanners](#tested-scanners))
 - [x] Normalize severity across tools (SARIF `level` and the numeric `security-severity` score)
 - [x] Extract CWE and CVE identifiers from rule ids, tags and messages
+- [x] Respect scanner suppressions (inline ignores, baselines, skip annotations)
 - [x] Merge several scans into one ranked list
 - [ ] Detect the same issue reported by more than one tool
+- [ ] Rank leaked secrets by type (scanners such as Gitleaks report no severity)
 - [ ] Rank by real-world exploit likelihood ([EPSS](https://www.first.org/epss/))
 - [ ] Flag vulnerabilities known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
 - [ ] Markdown and HTML reports
 - [ ] End-to-end demo in CI against a deliberately vulnerable application
+- [ ] Read non-SARIF formats, starting with Sonatype Lifecycle (Nexus IQ) policy reports
 
 ## Usage
 
@@ -33,8 +36,16 @@ Requires Java 21.
 
 ```bash
 mvn verify
-java -jar target/fix-first.jar semgrep.sarif trivy.sarif
+java -jar target/fix-first.jar semgrep.sarif trivy.sarif gitleaks.sarif
 ```
+
+Options:
+
+| Option | Effect |
+|---|---|
+| `--include-suppressed` | Also list findings the scanner marked as suppressed. By default they are counted but not listed. |
+| `-h`, `--help` | Show help. |
+| `--` | Treat every following argument as a file name. |
 
 Example output:
 
@@ -53,6 +64,22 @@ Example output:
      Detected a formatted string in a SQL statement. This could lead to SQL injection.
 ```
 
+## Tested scanners
+
+The parser has no scanner-specific code: it reads the SARIF standard and tolerates the ways
+tools fill it in differently. The test fixtures follow each tool's real output structure,
+taken from its source code or documentation; they are written by hand, not captured from
+real scans, and contain no real code or secrets.
+
+| Scanner | Category | What its SARIF looks like |
+|---|---|---|
+| Semgrep | Code (SAST) | Severity only as `level`. CWE inside free-text tags (`CWE-89: ...`). |
+| CodeQL | Code (SAST) | Numeric `security-severity`. CWE as `external/cwe/cwe-089`. Results may reference rules by index only. |
+| Checkmarx One | Code and dependencies | `security-severity` in coarse steps (9.0, 7.0, 4.0 ...). Rule ids like `SQL Injection - <queryId> (sast)`. **No CWE ids.** |
+| Trivy | Dependencies (SCA) | Rule id is the CVE. Score as a string. Location is the manifest, not a code line. |
+| Checkov | Infrastructure as code | Failed checks as `error`. Skipped checks included with a `suppressions` entry. Paths are percent-encoded. |
+| Gitleaks | Secrets | **No level and no score.** The secret itself is in `region.snippet.text`. |
+
 ## How severity is normalized
 
 | Source | Mapping |
@@ -70,8 +97,13 @@ build third-party code:
 
 - Input size and JSON nesting depth are capped, to avoid resource exhaustion.
 - Malformed input fails with a clear error and a non-zero exit code, never a partial report.
-- Messages are stripped of control characters before printing, so a crafted finding cannot
-  inject terminal escape sequences into the report.
+- Every printed field (message, rule id, tool name, path) is stripped of control characters
+  and Unicode format characters, so a crafted finding cannot inject terminal escape sequences,
+  fake report lines, or bidirectional "Trojan Source" overrides.
+- Code snippets are never read. Secret scanners such as Gitleaks put the secret itself in the
+  snippet, and a prioritization report has no reason to repeat it. A test enforces this.
+- A suppression only hides a finding when it is accepted. Suppressions that are under review
+  or rejected leave the finding visible, as the SARIF specification intends.
 - CI runs with read-only permissions, pins every action to a commit SHA, and does not
   persist the checkout token. Dependabot keeps dependencies and pins current.
 - The repository uses SHA-1 object ids. GitHub's SHA-256 repositories are still in preview;

@@ -35,6 +35,7 @@ jobs:
 
       - name: Run against sample scans
         run: |
-          java -jar target/fix-first.jar \
-            src/test/resources/sarif/semgrep.sarif \
-            src/test/resources/sarif/trivy.sarif
+          cd src/test/resources/sarif
+          java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" \
+            semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
+            trivy.sarif checkov.sarif gitleaks.sarif

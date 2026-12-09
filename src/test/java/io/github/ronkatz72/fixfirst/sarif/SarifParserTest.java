@@ -5,6 +5,8 @@ import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -18,6 +20,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,7 +78,7 @@ class SarifParserTest {
 
     @Test
     void resolvesRuleByIndexWhenResultHasNoRuleId() throws Exception {
-        List<Finding> findings = parser.parse(fixture("rule-index-only.sarif"));
+        List<Finding> findings = parser.parse(fixture("codeql-style.sarif"));
 
         assertEquals(1, findings.size());
         Finding f = findings.get(0);
@@ -103,6 +106,93 @@ class SarifParserTest {
         assertEquals(Severity.HIGH, notANumber.severity());
 
         assertEquals(Severity.HIGH, findings.get("result-score-wins").severity());
+    }
+
+    @Test
+    void gitleaksFindingsHaveNoSeverityInformation() throws Exception {
+        List<Finding> findings = parser.parse(fixture("gitleaks.sarif"));
+
+        assertEquals(2, findings.size());
+        Finding aws = findings.get(0);
+        assertEquals("gitleaks", aws.tool());
+        assertEquals("aws-access-token", aws.ruleId());
+        // Gitleaks writes neither a level nor a score, so the SARIF default applies.
+        // Ranking leaked secrets properly is a job for the prioritization step, not the parser.
+        assertEquals(Severity.MEDIUM, aws.severity());
+        assertTrue(aws.cwes().isEmpty());
+        assertEquals(new Location("src/main/resources/application.properties", 12), aws.location());
+    }
+
+    @Test
+    void checkovSuppressedChecksAreMarkedAndPathsDecoded() throws Exception {
+        Map<String, Finding> findings = byRuleId(parser.parse(fixture("checkov.sarif")));
+
+        assertEquals(3, findings.size());
+        Finding publicBucket = findings.get("CKV_AWS_20");
+        assertEquals("Checkov", publicBucket.tool());
+        assertEquals(Severity.HIGH, publicBucket.severity(), "Checkov without a platform key reports failed checks as 'error'");
+        assertEquals("infra/storage module/main.tf", publicBucket.location().uri(), "percent-encoded path is decoded");
+        assertFalse(publicBucket.suppressed());
+
+        assertTrue(findings.get("CKV_AWS_18").suppressed(), "skip annotation becomes a SARIF suppression");
+    }
+
+    @Test
+    void checkmarxOneSastAndScaFindings() throws Exception {
+        List<Finding> findings = parser.parse(fixture("checkmarx-one.sarif"));
+
+        assertEquals(3, findings.size());
+        Finding sqli = findings.get(0);
+        assertEquals("Checkmarx One", sqli.tool());
+        assertEquals(Severity.CRITICAL, sqli.severity(), "Checkmarx 'critical' is written as security-severity 9.0");
+        assertEquals(new Location("src/main/java/com/example/OrderRepository.java", 57), sqli.location(),
+                "the primary location is used, not the first step of the data flow");
+        assertTrue(sqli.cwes().isEmpty(), "Checkmarx One SARIF does not carry CWE ids");
+
+        assertEquals(Severity.HIGH, findings.get(1).severity());
+
+        Finding sca = findings.get(2);
+        assertEquals(java.util.Set.of("CVE-2022-22965"), sca.cves());
+        assertEquals(Severity.CRITICAL, sca.severity());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "'',            true",
+            "accepted,      true",
+            "ACCEPTED,      true",
+            "underReview,   false",
+            "rejected,      false"
+    })
+    void suppressionStatus(String status, boolean expected) throws Exception {
+        String suppression = status.isEmpty()
+                ? "{\"kind\":\"external\"}"
+                : "{\"kind\":\"external\",\"status\":\"" + status + "\"}";
+        String json = "{\"runs\":[{\"tool\":{\"driver\":{\"name\":\"t\"}},"
+                + "\"results\":[{\"ruleId\":\"r\",\"suppressions\":[" + suppression + "]}]}]}";
+
+        Finding f = parser.parse(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+        assertEquals(expected, f.suppressed());
+    }
+
+    @Test
+    void emptySuppressionsArrayDoesNotSuppress() throws Exception {
+        String json = "{\"runs\":[{\"tool\":{\"driver\":{\"name\":\"t\"}},"
+                + "\"results\":[{\"ruleId\":\"r\",\"suppressions\":[]}]}]}";
+        Finding f = parser.parse(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+        assertFalse(f.suppressed());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "infra/storage%20module/main.tf,    infra/storage module/main.tf",
+            "file:///home/build/src/App.java,   /home/build/src/App.java",
+            "src/main/App.java,                 src/main/App.java",
+            "https://example.com/App.java,      https://example.com/App.java",
+            "not a valid uri.java,              not a valid uri.java"
+    })
+    void decodesLocationUris(String raw, String expected) {
+        assertEquals(expected, SarifParser.decodeUri(raw));
     }
 
     @Test

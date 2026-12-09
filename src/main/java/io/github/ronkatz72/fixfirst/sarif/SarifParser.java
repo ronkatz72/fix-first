@@ -13,6 +13,8 @@ import io.github.ronkatz72.fixfirst.model.Severity;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -177,7 +179,23 @@ public final class SarifParser {
                 message,
                 location(result),
                 Identifiers.cwes(texts),
-                Identifiers.cves(texts));
+                Identifiers.cves(texts),
+                isSuppressed(result));
+    }
+
+    /**
+     * SARIF marks findings that were deliberately ignored (an inline "nosec" style comment, a
+     * baseline, a skip annotation) with a {@code suppressions} array. A result is suppressed when
+     * at least one suppression is accepted. A suppression without a status counts as accepted;
+     * ones that are only "underReview" or were "rejected" do not hide the finding.
+     */
+    private static boolean isSuppressed(JsonNode result) {
+        for (JsonNode suppression : result.path("suppressions")) {
+            if ("accepted".equalsIgnoreCase(text(suppression.path("status"), "accepted"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static JsonNode findRule(JsonNode result, List<JsonNode> driverRules,
@@ -201,9 +219,31 @@ public final class SarifParser {
 
     private static Location location(JsonNode result) {
         JsonNode physical = result.path("locations").path(0).path("physicalLocation");
-        String uri = text(physical.path("artifactLocation").path("uri"), "");
+        String uri = decodeUri(text(physical.path("artifactLocation").path("uri"), ""));
         int line = physical.path("region").path("startLine").asInt(0);
         return new Location(uri, line);
+    }
+
+    /**
+     * SARIF locations are URIs, so some scanners percent-encode them (Checkov writes
+     * {@code my%20module/main.tf}) or use a {@code file:} scheme. Turn both into a plain path.
+     * Anything that does not parse as a URI is returned unchanged.
+     */
+    static String decodeUri(String raw) {
+        if (raw.isEmpty()) {
+            return raw;
+        }
+        try {
+            URI uri = new URI(raw);
+            String scheme = uri.getScheme();
+            if (scheme != null && !"file".equalsIgnoreCase(scheme)) {
+                return raw;
+            }
+            String path = uri.getPath();
+            return path == null || path.isEmpty() ? raw : path;
+        } catch (URISyntaxException e) {
+            return raw;
+        }
     }
 
     /**

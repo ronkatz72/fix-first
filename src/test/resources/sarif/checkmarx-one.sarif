@@ -1,0 +1,130 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Checkmarx One",
+          "version": "1.0",
+          "informationUri": "https://checkmarx.com/resource/documents/en/34965-67042-checkmarx-one.html",
+          "rules": [
+            {
+              "id": "SQL Injection - 5157925289005576664 (sast)",
+              "name": "SQL Injection",
+              "helpUri": "https://checkmarx.com/resource/documents/en/34965-67042-checkmarx-one.html",
+              "help": {
+                "text": "The application's query method builds a SQL statement from user input without sanitization.",
+                "markdown": "The application's query method builds a SQL statement from user input without sanitization."
+              },
+              "fullDescription": { "text": "The application's query method builds a SQL statement from user input without sanitization." },
+              "properties": {
+                "security-severity": "9.0",
+                "name": "SQL Injection - 5157925289005576664 (sast)",
+                "id": "SQL Injection - 5157925289005576664 (sast)",
+                "description": "The application's query method builds a SQL statement from user input without sanitization.",
+                "tags": ["security", "checkmarx", "sast"]
+              }
+            },
+            {
+              "id": "Stored XSS - 7183932485519874281 (sast)",
+              "name": "Stored XSS",
+              "helpUri": "https://checkmarx.com/resource/documents/en/34965-67042-checkmarx-one.html",
+              "help": { "text": "Data read from the database is written to the page without encoding.", "markdown": "Data read from the database is written to the page without encoding." },
+              "fullDescription": { "text": "Data read from the database is written to the page without encoding." },
+              "properties": {
+                "security-severity": "7.0",
+                "name": "Stored XSS - 7183932485519874281 (sast)",
+                "id": "Stored XSS - 7183932485519874281 (sast)",
+                "description": "Data read from the database is written to the page without encoding.",
+                "tags": ["security", "checkmarx", "sast"]
+              }
+            },
+            {
+              "id": "CVE-2022-22965 (sca)",
+              "name": "Cve202222965",
+              "helpUri": "https://checkmarx.com/resource/documents/en/34965-67042-checkmarx-one.html",
+              "help": { "text": "Spring Framework RCE via data binding on JDK 9+.", "markdown": "Spring Framework RCE via data binding on JDK 9+." },
+              "fullDescription": { "text": "Spring Framework RCE via data binding on JDK 9+." },
+              "properties": {
+                "security-severity": "9.0",
+                "name": "Cve202222965",
+                "id": "CVE-2022-22965 (sca)",
+                "description": "Spring Framework RCE via data binding on JDK 9+.",
+                "tags": ["security", "checkmarx", "sca"]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "SQL Injection - 5157925289005576664 (sast)",
+          "level": "error",
+          "message": { "text": "SQL Injection" },
+          "partialFingerprints": { "primaryLocationLineHash": "a1b2c3d4e5f60718" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/main/java/com/example/OrderRepository.java" },
+                "region": { "startLine": 57, "startColumn": 31, "endColumn": 43 }
+              }
+            }
+          ],
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "location": {
+                        "physicalLocation": {
+                          "artifactLocation": { "uri": "src/main/java/com/example/OrderController.java" },
+                          "region": { "startLine": 22, "startColumn": 49, "endColumn": 56 }
+                        }
+                      }
+                    },
+                    {
+                      "location": {
+                        "physicalLocation": {
+                          "artifactLocation": { "uri": "src/main/java/com/example/OrderRepository.java" },
+                          "region": { "startLine": 57, "startColumn": 31, "endColumn": 43 }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "ruleId": "Stored XSS - 7183932485519874281 (sast)",
+          "level": "error",
+          "message": { "text": "Stored XSS" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/main/webapp/orders.jsp" },
+                "region": { "startLine": 18, "startColumn": 5, "endColumn": 21 }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "CVE-2022-22965 (sca)",
+          "level": "error",
+          "message": { "text": "Maven-org.springframework:spring-beans-5.3.17 (CVE-2022-22965)" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "pom.xml" },
+                "region": { "startLine": 1, "startColumn": 1, "endColumn": 2 }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

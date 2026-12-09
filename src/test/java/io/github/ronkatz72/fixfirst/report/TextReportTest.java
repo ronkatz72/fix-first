@@ -18,9 +18,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TextReportTest {
 
     private static Finding finding(String ruleId, Severity severity, double score) {
+        return finding(ruleId, severity, score, false);
+    }
+
+    private static Finding finding(String ruleId, Severity severity, double score, boolean suppressed) {
         return new Finding("Test", ruleId, severity,
                 score < 0 ? null : score,
-                "message for " + ruleId, new Location("a.java", 1), Set.of(), Set.of());
+                "message for " + ruleId, new Location("a.java", 1), Set.of(), Set.of(), suppressed);
+    }
+
+    private static String render(List<Finding> findings, boolean includeSuppressed) {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        TextReport.print(findings, new PrintStream(buffer, true, StandardCharsets.UTF_8), includeSuppressed);
+        return buffer.toString(StandardCharsets.UTF_8);
     }
 
     @Test
@@ -64,5 +74,46 @@ class TextReportTest {
         String cleaned = TextReport.oneLine("x".repeat(500));
         assertEquals(100, cleaned.length());
         assertTrue(cleaned.endsWith("..."));
+    }
+
+    @Test
+    void hidesSuppressedFindingsByDefault() {
+        String out = render(List.of(finding("active", Severity.HIGH, -1), finding("ignored", Severity.CRITICAL, 9.5, true)),
+                false);
+
+        assertTrue(out.startsWith("1 findings: 0 critical, 1 high"), "suppressed findings are not counted: " + out);
+        assertTrue(out.contains("1 suppressed by the scanner, not listed"), out);
+        assertFalse(out.contains("ignored"), out);
+    }
+
+    @Test
+    void listsSuppressedFindingsWhenAsked() {
+        String out = render(List.of(finding("active", Severity.HIGH, -1), finding("ignored", Severity.CRITICAL, 9.5, true)),
+                true);
+
+        assertTrue(out.startsWith("1 findings: 0 critical, 1 high"), "the summary still counts only active findings: " + out);
+        assertTrue(out.contains("ignored [suppressed]"), out);
+    }
+
+    @Test
+    void cleansEveryPrintedFieldNotOnlyTheMessage() {
+        Finding hostile = new Finding("Evil\u001b[31mTool", "rule\nFAKE LINE", Severity.LOW, null, "m",
+                new Location("src/\u001b[2Ja.java", 3), Set.of(), Set.of(), false);
+        String out = render(List.of(hostile), false);
+
+        assertFalse(out.contains("\u001b"), out);
+        assertFalse(out.contains("\nFAKE LINE"), "a rule id cannot start a new report line: " + out);
+    }
+
+    @Test
+    void stripsBidirectionalOverrides() {
+        // U+202E RIGHT-TO-LEFT OVERRIDE and U+2066 LEFT-TO-RIGHT ISOLATE, used in Trojan Source attacks.
+        String cleaned = TextReport.clean("admin\u202E\u2066 check");
+        assertEquals("admin check", cleaned);
+    }
+
+    @Test
+    void treatsUnicodeLineSeparatorsAsWhitespace() {
+        assertEquals("a b", TextReport.clean("a\u2028b"));
     }
 }

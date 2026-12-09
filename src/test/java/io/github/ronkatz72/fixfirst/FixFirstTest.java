@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FixFirstTest {
@@ -89,5 +90,25 @@ class FixFirstTest {
         assertTrue(report.startsWith("5 findings: 2 critical, 1 high, 2 medium, 0 low, 0 info"), report);
         assertTrue(report.indexOf("CVE-2021-44228") < report.indexOf("jdbc-sqli"),
                 "critical dependency finding is listed before the high code finding");
+    }
+
+    @Test
+    void neverPrintsTheSecretFromAGitleaksSnippet() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--include-suppressed", fixture("gitleaks.sarif")));
+        String report = out.toString(StandardCharsets.UTF_8);
+        assertTrue(report.contains("generic-api-key"), report);
+        assertFalse(report.contains("fixfirst-test-canary"), "secret values must not reach the report: " + report);
+    }
+
+    @Test
+    void suppressedFindingsAreHiddenUnlessRequested() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run(fixture("checkov.sarif")));
+        String hidden = out.toString(StandardCharsets.UTF_8);
+        assertFalse(hidden.contains("CKV_AWS_18"), hidden);
+        assertTrue(hidden.contains("1 suppressed by the scanner"), hidden);
+
+        out.reset();
+        assertEquals(FixFirst.EXIT_OK, run("--include-suppressed", fixture("checkov.sarif")));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("CKV_AWS_18 [suppressed]"));
     }
 }

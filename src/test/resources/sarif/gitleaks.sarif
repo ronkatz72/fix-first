@@ -1,0 +1,99 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "gitleaks",
+     "semanticVersion": "v8.24.0",
+     "informationUri": "https://github.com/gitleaks/gitleaks",
+     "rules": [
+      {
+       "id": "aws-access-token",
+       "shortDescription": {
+        "text": "Identified a pattern that may indicate AWS credentials, risking unauthorized cloud resource access and data breaches on AWS platforms."
+       }
+      },
+      {
+       "id": "generic-api-key",
+       "shortDescription": {
+        "text": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations."
+       }
+      }
+     ]
+    }
+   },
+   "results": [
+    {
+     "message": {
+      "text": "aws-access-token has detected secret for file src/main/resources/application.properties at commit 3f2a9c1d."
+     },
+     "ruleId": "aws-access-token",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main/resources/application.properties"
+        },
+        "region": {
+         "startLine": 12,
+         "startColumn": 18,
+         "endLine": 12,
+         "endColumn": 38,
+         "snippet": {
+          "text": "REDACTED"
+         }
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "commitSha": "3f2a9c1d",
+      "email": "dev@example.com",
+      "author": "Example Developer",
+      "date": "2026-11-02T10:15:00Z",
+      "commitMessage": "add config"
+     },
+     "properties": {
+      "tags": []
+     }
+    },
+    {
+     "message": {
+      "text": "generic-api-key has detected secret for file scripts/deploy.sh."
+     },
+     "ruleId": "generic-api-key",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "scripts/deploy.sh"
+        },
+        "region": {
+         "startLine": 4,
+         "startColumn": 9,
+         "endLine": 4,
+         "endColumn": 52,
+         "snippet": {
+          "text": "fixfirst-test-canary-not-a-real-secret-0001"
+         }
+        }
+       }
+      }
+     ],
+     "partialFingerprints": {
+      "commitSha": "",
+      "email": "",
+      "author": "",
+      "date": "",
+      "commitMessage": ""
+     },
+     "properties": {
+      "tags": []
+     }
+    }
+   ]
+  }
+ ]
+}
