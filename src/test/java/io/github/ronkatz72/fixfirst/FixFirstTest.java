@@ -1,11 +1,13 @@
 package io.github.ronkatz72.fixfirst;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -160,5 +162,39 @@ class FixFirstTest {
     void withoutDataFilesThereIsNoExploitationLine() throws Exception {
         assertEquals(FixFirst.EXIT_OK, run(fixture("trivy.sarif")));
         assertFalse(out.toString(StandardCharsets.UTF_8).contains("Exploitation data"));
+    }
+
+    @Test
+    void repeatedValueOptionIsAUsageError() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE,
+                run("--kev", intel("kev.json"), "--kev=" + intel("kev.json"), fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: --kev given more than once"));
+    }
+
+    @Test
+    void helpWinsOverAnInvalidValueAndRunsNothing() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--epss-threshold", "bad", "--help", fixture("trivy.sarif")));
+        String output = out.toString(StandardCharsets.UTF_8);
+        assertTrue(output.startsWith("Usage"), output);
+        assertFalse(output.contains("findings"), "no report is produced when help is shown: " + output);
+    }
+
+    @Test
+    void errorMessagesAreCleanedOfControlCharacters() {
+        assertEquals(FixFirst.EXIT_USAGE, run("--bad\u001b[2Joption"));
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run("missing\u001b[31m\nFAKE.sarif"));
+        String errors = err.toString(StandardCharsets.UTF_8);
+
+        assertFalse(errors.contains("\u001b"), errors);
+        assertFalse(errors.contains("\nFAKE"), "a file name cannot start a new line: " + errors);
+        assertTrue(errors.contains("unknown option: --bad[2Joption"), errors);
+    }
+
+    @Test
+    void parserErrorsQuotingFileContentAreCleaned(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("evil.sarif");
+        Files.writeString(file, "{\"runs\": [\u001b[2J");
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run(file.toString()));
+        assertFalse(err.toString(StandardCharsets.UTF_8).contains("\u001b"));
     }
 }

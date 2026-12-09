@@ -129,7 +129,7 @@ public final class TextReport {
      * bidirectional overrides used in "Trojan Source" attacks (CVE-2021-42574), which can make
      * text display differently from what it contains.
      */
-    static String clean(String value) {
+    public static String clean(String value) {
         return value.replaceAll("(?U)\\s+", " ").replaceAll("[\\p{Cntrl}\\p{Cf}]", "").strip();
     }
 

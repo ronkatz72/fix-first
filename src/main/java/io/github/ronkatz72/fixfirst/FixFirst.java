@@ -92,6 +92,10 @@ public final class FixFirst {
                 String name = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
                 if (!VALUE_OPTIONS.contains(name)) {
                     usageError = usageError != null ? usageError : "unknown option: " + arg;
+                } else if (values.containsKey(name)) {
+                    // Last-wins would silently ignore a value, which is easy to miss when a CI
+                    // script assembles the command line from several places.
+                    usageError = usageError != null ? usageError : name + " given more than once";
                 } else if (arg.contains("=")) {
                     values.put(name, arg.substring(arg.indexOf('=') + 1));
                 } else if (i + 1 < args.length) {
@@ -102,7 +106,8 @@ public final class FixFirst {
             }
         }
 
-        // Help wins wherever it appears before "--", like most command line tools.
+        // Help wins wherever it appears before "--", like most command line tools (git, mvn).
+        // Nothing is read or ranked when help is shown, so no invalid value takes effect.
         if (help) {
             out.print(USAGE);
             return EXIT_OK;
@@ -122,7 +127,7 @@ public final class FixFirst {
             usageError = "no input files";
         }
         if (usageError != null) {
-            err.println("error: " + usageError);
+            error(err, usageError);
             err.print(USAGE);
             return EXIT_USAGE;
         }
@@ -143,10 +148,10 @@ public final class FixFirst {
                         BigDecimal.valueOf(threshold).stripTrailingZeros().toPlainString()));
             }
         } catch (IntelLoadException e) {
-            err.println("error: " + e.getMessage());
+            error(err, e.getMessage());
             return EXIT_INPUT_ERROR;
         } catch (InvalidPathException e) {
-            err.println("error: invalid path: " + e.getInput());
+            error(err, "invalid path: " + e.getInput());
             return EXIT_INPUT_ERROR;
         }
 
@@ -156,10 +161,10 @@ public final class FixFirst {
             try {
                 findings.addAll(parser.parse(Path.of(arg)));
             } catch (SarifParseException e) {
-                err.println("error: " + e.getMessage());
+                error(err, e.getMessage());
                 return EXIT_INPUT_ERROR;
             } catch (InvalidPathException e) {
-                err.println("error: invalid path: " + arg);
+                error(err, "invalid path: " + arg);
                 return EXIT_INPUT_ERROR;
             }
         }
@@ -167,5 +172,15 @@ public final class FixFirst {
         List<RankedFinding> ranked = new Prioritizer(kev, epss, threshold).rank(findings);
         TextReport.print(ranked, out, includeSuppressed, String.join(", ", intel));
         return EXIT_OK;
+    }
+
+    /**
+     * Error messages contain untrusted text: argument values, file names (often produced by a
+     * glob over a repository in CI) and parser messages that quote parts of the input file.
+     * They are cleaned the same way as the report, so they cannot inject terminal escape
+     * sequences or fake lines either.
+     */
+    private static void error(PrintStream err, String message) {
+        err.println("error: " + TextReport.clean(String.valueOf(message)));
     }
 }
