@@ -66,6 +66,10 @@ Build once:
 .\mvnw.cmd package      # Windows
 ```
 
+Behind a corporate mirror, set `MVNW_REPOURL` to the mirror's Maven repository URL; the
+SHA-256 check still applies to the Maven it downloads. The project's own dependencies follow
+your Maven `settings.xml` as usual.
+
 Then run one of the wrapper scripts:
 
 ```bash
