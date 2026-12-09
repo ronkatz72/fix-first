@@ -4,6 +4,8 @@ import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -126,5 +128,27 @@ class TextReportTest {
     @Test
     void treatsUnicodeLineSeparatorsAsWhitespace() {
         assertEquals("a b", TextReport.clean("a\u2028b"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "1.0,     top 0.1%",
+            "0.99948, top 0.1%",
+            "0.999,   top 0.1%",
+            "0.9985,  top 0.2%",
+            "0.99331, top 0.7%",
+            "0.99,    top 1%",
+            "0.88,    top 12%",
+            "0.5,     top 50%",
+            "0.0,     top 100%"
+    })
+    void describesEpssPercentileAsTopShare(double percentile, String expected) {
+        assertEquals(expected, TextReport.topShare(percentile));
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"NULL", "NaN", "1.2", "-0.1", "Infinity", "-Infinity"}, nullValues = "NULL")
+    void invalidOrMissingPercentileGivesNoTopShare(Double percentile) {
+        assertEquals("", TextReport.topShare(percentile));
     }
 }

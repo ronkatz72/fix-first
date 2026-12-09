@@ -131,6 +131,8 @@ class FixFirstTest {
         assertTrue(report.indexOf("CVE-2021-44228") < report.indexOf("CVE-2022-42889"),
                 "Log4Shell (KEV, ransomware) before Text4Shell (same CVSS class, not in KEV): " + report);
         assertTrue(report.contains("why: in CISA KEV since 2021-12-10, used in ransomware campaigns"), report);
+        assertTrue(report.contains("EPSS 0.944 (top 0.1%)"), "EPSS shown with its percentile: " + report);
+        assertTrue(report.contains("Order within each level: known exploited (KEV) first"), report);
     }
 
     @Test

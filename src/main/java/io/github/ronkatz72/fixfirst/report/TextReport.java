@@ -68,6 +68,8 @@ public final class TextReport {
             out.printf("%d known to be exploited (CISA KEV), %d raised in priority by exploitation data%n",
                     inKev, raised);
             out.printf("Exploitation data: %s%n", clean(intelSummary));
+            out.println("Order within each level: known exploited (KEV) first, ransomware-related before"
+                    + " others, then higher EPSS, then scanner score.");
         }
         if (!suppressed.isEmpty()) {
             out.printf(includeSuppressed
@@ -105,7 +107,8 @@ public final class TextReport {
             tags.add("KEV");
         }
         if (r.epss() != null) {
-            tags.add(String.format(Locale.ROOT, "EPSS %.3f", r.epss()));
+            String top = topShare(r.epssPercentile());
+            tags.add(String.format(Locale.ROOT, "EPSS %.3f", r.epss()) + (top.isEmpty() ? "" : " (" + top + ")"));
         }
         if (!tags.isEmpty()) {
             out.printf("     %s%n", String.join("  ", tags));
@@ -115,6 +118,28 @@ public final class TextReport {
             out.printf("     why: %s%s%n", from, String.join("; ", r.reasons()));
         }
         out.printf("     %s%n", oneLine(f.message()));
+    }
+
+    /**
+     * Turns an EPSS percentile into "top N%" of all scored CVEs. Near the top, scores round to
+     * the same three decimals (0.99638 and 0.99999 both look like "almost 1"), while the
+     * percentile still says how rare such a score is.
+     */
+    static String topShare(Double percentile) {
+        // RankedFinding already rejects these; checked here too so the formatter never turns
+        // an invalid value into a plausible-looking "top 0.1%".
+        if (percentile == null || !(percentile >= 0.0 && percentile <= 1.0)) {
+            return "";
+        }
+        // Round away floating-point noise first: (1 - 0.999) * 100 is 0.1000000000000009.
+        double top = Math.round((1.0 - percentile) * 100.0 * 1_000_000) / 1_000_000.0;
+        if (top <= 0.1) {
+            return "top 0.1%";
+        }
+        if (top < 1.0) {
+            return String.format(Locale.ROOT, "top %.1f%%", Math.ceil(top * 10) / 10);
+        }
+        return String.format(Locale.ROOT, "top %d%%", (int) Math.ceil(top));
     }
 
     private static String naturalKey(String id) {

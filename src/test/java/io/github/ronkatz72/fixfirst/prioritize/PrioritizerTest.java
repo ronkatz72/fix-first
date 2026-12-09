@@ -120,6 +120,7 @@ class PrioritizerTest {
         assertEquals("CVE-2022-22965", r.kev().cve());
         assertTrue(r.reasons().get(0).contains("(CVE-2022-22965)"), "names the CVE when there are several");
         assertEquals(0.94412, r.epss(), "highest EPSS of the three");
+        assertEquals(0.99971, r.epssPercentile(), "percentile of the same CVE as the shown score");
     }
 
     @Test
@@ -154,5 +155,13 @@ class PrioritizerTest {
     void rejectsInvalidThreshold() {
         assertThrows(IllegalArgumentException.class, () -> new Prioritizer(kev, epss, 1.5));
         assertThrows(IllegalArgumentException.class, () -> new Prioritizer(kev, epss, Double.NaN));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"NaN, 0.5", "1.2, 0.5", "0.5, -0.1", "0.5, NaN"})
+    void rankedFindingRejectsInvalidProbabilities(double epssScore, double percentile) {
+        Finding f = finding("x", Severity.LOW, null);
+        assertThrows(IllegalArgumentException.class, () -> new RankedFinding(
+                f, Severity.LOW, null, "CVE-2020-1234", epssScore, percentile, List.of()));
     }
 }

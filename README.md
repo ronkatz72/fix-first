@@ -68,20 +68,21 @@ Example output (test fixtures; EPSS values illustrative):
 10 findings: 5 critical, 3 high, 2 medium, 0 low, 0 info
 2 known to be exploited (CISA KEV), 0 raised in priority by exploitation data
 Exploitation data: CISA KEV 2026.12.08 (2 CVEs), EPSS 2026-12-08 (4 CVEs, threshold 0.1)
+Order within each level: known exploited (KEV) first, ransomware-related before others, then higher EPSS, then scanner score.
 
   1. CRITICAL 10.0  [Trivy] CVE-2021-44228
      pom.xml:1
-     CVE-2021-44228  KEV  EPSS 0.944
+     CVE-2021-44228  KEV  EPSS 0.944 (top 0.1%)
      why: in CISA KEV since 2021-12-10, used in ransomware campaigns
      Package: org.apache.logging.log4j:log4j-core Installed Version: 2.14.1 ...
   2. CRITICAL  9.0  [Checkmarx One] CVE-2022-22965 (sca)
      pom.xml:1
-     CVE-2022-22965  KEV  EPSS 0.944
+     CVE-2022-22965  KEV  EPSS 0.944 (top 0.1%)
      why: in CISA KEV since 2022-04-04
      Maven-org.springframework:spring-beans-5.3.17 (CVE-2022-22965)
   3. CRITICAL  9.8  [Trivy] CVE-2022-42889
      pom.xml:1
-     CVE-2022-42889  EPSS 0.850
+     CVE-2022-42889  EPSS 0.850 (top 0.7%)
      ...
 ```
 
@@ -101,9 +102,22 @@ ones are used in ransomware campaigns. fix-first turns severity into a **priorit
 | Low or missing EPSS score | No change. EPSS predicts exploitation of the CVE in general, not in your application, so a low score is not evidence of safety. |
 | No CVE (code issues, secrets, misconfigurations) | No change |
 
-Exploitation data only raises priority, never lowers it. Within a priority level, findings
-in KEV come first (ransomware-related ones before others), then higher EPSS, then higher
-scanner score. The report says *why* a priority differs from the scanner's severity.
+Exploitation data only raises priority, never lowers it. The report says *why* a priority
+differs from the scanner's severity.
+
+**Order within a priority level:**
+
+1. In KEV before not in KEV
+2. Among KEV entries, those used in ransomware campaigns first
+3. Higher EPSS score
+4. Higher scanner score
+
+KEV comes before EPSS because they answer different questions. KEV is evidence: CISA lists a
+CVE only once exploitation has been observed. EPSS is a prediction of exploitation in the next
+30 days. Evidence outranks a prediction, so with live data a KEV finding with EPSS 0.996 is
+listed before a non-KEV finding with EPSS 0.999. Near the top, such differences in EPSS are
+small anyway, which is why the report also shows the EPSS percentile: "top 0.1%" means the
+score is higher than that of 99.9% of all scored CVEs.
 
 The EPSS threshold of 0.1 means "at least a 10% chance of exploitation in the next 30 days".
 Raise it to be stricter, lower it to be more cautious.
