@@ -55,7 +55,18 @@ Active development. What works today:
 
 ## Usage
 
-Requires Java 21. Build once with `mvn package`, then run one of the wrapper scripts:
+Requires Java 21. Maven does not need to be installed: the Maven wrapper in the repository
+downloads the pinned Maven version on first use and checks its SHA-256 before running it.
+Build once:
+
+```bash
+./mvnw package          # Linux, macOS, Git Bash, WSL
+```
+```powershell
+.\mvnw.cmd package      # Windows
+```
+
+Then run one of the wrapper scripts:
 
 ```bash
 ./fix-first.sh semgrep.sarif trivy.sarif gitleaks.sarif        # Linux, macOS, Git Bash, WSL

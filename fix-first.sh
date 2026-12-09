@@ -35,7 +35,7 @@ warn() { printf 'fix-first.sh: %s\n' "$*" >&2; }
 die() { warn "$*"; exit 3; }
 
 command -v java >/dev/null 2>&1 || die "java not found; fix-first needs Java 21 or later"
-[[ -f "$jar" ]] || die "jar not found at $jar; build it with 'mvn package' or set FIX_FIRST_JAR"
+[[ -f "$jar" ]] || die "jar not found at $jar; build it with './mvnw package' or set FIX_FIRST_JAR"
 
 # Did the caller already choose a KEV or EPSS file? Only options before "--" count, and
 # --epss-threshold is a different option.
