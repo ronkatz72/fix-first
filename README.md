@@ -75,7 +75,7 @@ through unchanged. If a download fails, they fall back to the cached copy and sa
 | Variable | Effect |
 |---|---|
 | `FIX_FIRST_OFFLINE=1` | Never download. Use cached files if present, otherwise rank without them. |
-| `FIX_FIRST_CACHE` | Cache directory. Default `~/.cache/fix-first`, or `%LOCALAPPDATA%\fix-first` on Windows. |
+| `FIX_FIRST_CACHE` | Cache directory. Default `%LOCALAPPDATA%\fix-first` on Windows, otherwise `$XDG_CACHE_HOME/fix-first` or `~/.cache/fix-first`. |
 | `FIX_FIRST_JAR` | Path to the jar. Default `target/fix-first.jar` next to the script. |
 | `FIX_FIRST_KEV_URL`, `FIX_FIRST_EPSS_URL` | HTTPS mirrors, for networks that cannot reach the sources. |
 

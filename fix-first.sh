@@ -14,7 +14,7 @@
 #
 # Environment:
 #   FIX_FIRST_JAR      path to the jar      (default: target/fix-first.jar next to this script)
-#   FIX_FIRST_CACHE    data file directory  (default: $XDG_CACHE_HOME/fix-first or ~/.cache/fix-first)
+#   FIX_FIRST_CACHE    data file directory  (default: $XDG_CACHE_HOME/fix-first, else ~/.cache/fix-first)
 #   FIX_FIRST_OFFLINE  set to 1 to never download; cached files are used if present
 #   FIX_FIRST_KEV_URL, FIX_FIRST_EPSS_URL
 #                      HTTPS mirrors of the data files, for networks that cannot reach the sources
@@ -24,7 +24,8 @@ set -euo pipefail
 readonly KEV_URL="${FIX_FIRST_KEV_URL:-https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json}"
 readonly EPSS_URL="${FIX_FIRST_EPSS_URL:-https://epss.empiricalsecurity.com/epss_scores-current.csv.gz}"
 readonly MAX_AGE_MINUTES=$((24 * 60))
-readonly MAX_DOWNLOAD_BYTES=$((100 * 1024 * 1024))
+# Same limit as the tool applies when it reads a KEV file. The real files are a few MB.
+readonly MAX_DOWNLOAD_BYTES=$((50 * 1024 * 1024))
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 jar="${FIX_FIRST_JAR:-$script_dir/target/fix-first.jar}"
@@ -54,7 +55,10 @@ is_fresh() {
 }
 
 # fetch URL FILE: downloads over HTTPS only, size and time limited, to a temporary file
-# first so an interrupted download never replaces a good cached copy.
+# first so an interrupted download never replaces a good cached copy. The temporary file is
+# in the same directory, so mv is a rename. curl runs without --remote-time, so the file's
+# modification time is the download time, which is what the daily freshness check needs.
+# mv replaces a symlink at the target path; it never writes through it.
 fetch() {
     local url="$1" target="$2" tmp
     tmp="$(mktemp "$target.XXXXXX")"

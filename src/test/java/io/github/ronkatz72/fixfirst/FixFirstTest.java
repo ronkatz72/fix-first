@@ -167,6 +167,19 @@ class FixFirstTest {
     }
 
     @Test
+    void optionInPlaceOfAValueIsAMissingValue() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--kev", "--epss", intel("epss.csv"), fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: missing value for --kev"));
+    }
+
+    @Test
+    void valueStartingWithDashCanBeGivenWithEquals() {
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run("--kev=-odd-name.json", "x.sarif"));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("-odd-name.json"),
+                "the value is used as a file name, not rejected as an option");
+    }
+
+    @Test
     void repeatedValueOptionIsAUsageError() throws Exception {
         assertEquals(FixFirst.EXIT_USAGE,
                 run("--kev", intel("kev.json"), "--kev=" + intel("kev.json"), fixture("trivy.sarif")));

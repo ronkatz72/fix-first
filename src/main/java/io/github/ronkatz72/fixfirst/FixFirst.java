@@ -98,9 +98,12 @@ public final class FixFirst {
                     usageError = usageError != null ? usageError : name + " given more than once";
                 } else if (arg.contains("=")) {
                     values.put(name, arg.substring(arg.indexOf('=') + 1));
-                } else if (i + 1 < args.length) {
+                } else if (i + 1 < args.length && !args[i + 1].startsWith("-")) {
                     values.put(name, args[++i]);
                 } else {
+                    // Also when the next argument is an option: "--kev --epss x" would otherwise
+                    // read "--epss" as the KEV file name. A value that really starts with "-"
+                    // can be given as --kev=-file.
                     usageError = usageError != null ? usageError : "missing value for " + name;
                 }
             }

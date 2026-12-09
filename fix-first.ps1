@@ -15,7 +15,8 @@
 
     Environment:
       FIX_FIRST_JAR      path to the jar      (default: target\fix-first.jar next to this script)
-      FIX_FIRST_CACHE    data file directory  (default: %LOCALAPPDATA%\fix-first, or ~/.cache/fix-first)
+      FIX_FIRST_CACHE    data file directory  (default: %LOCALAPPDATA%\fix-first on Windows,
+                         else $XDG_CACHE_HOME/fix-first or ~/.cache/fix-first, as in fix-first.sh)
       FIX_FIRST_OFFLINE  set to 1 to never download; cached files are used if present
       FIX_FIRST_KEV_URL, FIX_FIRST_EPSS_URL
                          HTTPS mirrors of the data files, for networks that cannot reach the sources
@@ -29,11 +30,13 @@ $ErrorActionPreference = 'Stop'
 $KevUrl = if ($env:FIX_FIRST_KEV_URL) { $env:FIX_FIRST_KEV_URL } else { 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json' }
 $EpssUrl = if ($env:FIX_FIRST_EPSS_URL) { $env:FIX_FIRST_EPSS_URL } else { 'https://epss.empiricalsecurity.com/epss_scores-current.csv.gz' }
 $MaxAge = New-TimeSpan -Hours 24
-$MaxDownloadBytes = 100MB
+# Same limit as the tool applies when it reads a KEV file. The real files are a few MB.
+$MaxDownloadBytes = 50MB
 
 $Jar = if ($env:FIX_FIRST_JAR) { $env:FIX_FIRST_JAR } else { Join-Path $PSScriptRoot (Join-Path 'target' 'fix-first.jar') }
 $Cache = if ($env:FIX_FIRST_CACHE) { $env:FIX_FIRST_CACHE }
          elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'fix-first' }
+         elseif ($env:XDG_CACHE_HOME) { Join-Path $env:XDG_CACHE_HOME 'fix-first' }
          else { Join-Path $HOME (Join-Path '.cache' 'fix-first') }
 
 function Write-Note([string] $Message) {
@@ -68,7 +71,10 @@ function Test-Fresh([string] $File) {
 }
 
 # Downloads over HTTPS only, size and time limited, to a temporary file first so an
-# interrupted download never replaces a good cached copy.
+# interrupted download never replaces a good cached copy. The temporary file is in the same
+# directory, so Move-Item is a rename on every platform. Neither curl (no --remote-time) nor
+# Invoke-WebRequest copies the server's date onto the file, so LastWriteTime is the download
+# time, which is what the daily freshness check needs.
 function Get-DataFile([string] $Url, [string] $Target) {
     if (-not $Url.StartsWith('https://', [StringComparison]::OrdinalIgnoreCase)) {
         Write-Note "refusing to download from a non-HTTPS URL: $Url"
