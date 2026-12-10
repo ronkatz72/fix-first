@@ -48,15 +48,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-          cache: maven
-
-      - name: Build fix-first
-        run: ./mvnw --batch-mode --no-transfer-progress package -DskipTests
-
       - name: Check out WebGoat
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +55,19 @@ jobs:
           ref: ${{ env.WEBGOAT_COMMIT }}
           path: webgoat
           persist-credentials: false
+
+      # The Maven cache also holds WebGoat's dependencies (see below), so its key covers both POMs.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            webgoat/pom.xml
+
+      - name: Build fix-first
+        run: ./mvnw --batch-mode --no-transfer-progress package -DskipTests
 
       - name: Install Trivy and Gitleaks
         run: |
@@ -97,9 +101,19 @@ jobs:
             "$SEMGREP_IMAGE" \
             semgrep scan --config p/java --metrics off --sarif --output /out/semgrep.sarif .
 
+      # Trivy reads WebGoat's POM and needs the POMs it inherits from (Spring Boot's parent and
+      # BOMs) to know the dependency versions. Fetching them straight from Maven Central on every
+      # run gets the runner's IP rate-limited (HTTP 429), so our own pinned Maven downloads them
+      # once into the cached local repository, where Trivy finds them. This only downloads files:
+      # WebGoat's POM declares no build extensions, so none of its code runs.
+      - name: Fetch WebGoat's dependency POMs into the Maven cache
+        run: ./mvnw --batch-mode --no-transfer-progress --file webgoat/pom.xml dependency:resolve
+
       - name: Trivy (dependencies)
         working-directory: webgoat
-        run: trivy fs --scanners vuln --format sarif --output "$RUNNER_TEMP/sarif/trivy.sarif" .
+        run: |
+          trivy fs --scanners vuln --skip-version-check \
+            --format sarif --output "$RUNNER_TEMP/sarif/trivy.sarif" .
 
       # --redact keeps the secrets themselves out of the report and the uploaded artifact.
       - name: Gitleaks (secrets)
