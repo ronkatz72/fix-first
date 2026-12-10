@@ -4,6 +4,7 @@ import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.intel.IntelLoadException;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import io.github.ronkatz72.fixfirst.report.TextReport;
@@ -172,7 +173,7 @@ public final class FixFirst {
             }
         }
 
-        List<RankedFinding> ranked = new Prioritizer(kev, epss, threshold).rank(findings);
+        List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
         TextReport.print(ranked, out, includeSuppressed, String.join(", ", intel));
         return EXIT_OK;
     }

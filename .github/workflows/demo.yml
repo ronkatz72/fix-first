@@ -6,7 +6,7 @@ name: Demo
 #
 # Separate from CI: it depends on outside services (the scanners' rule and vulnerability
 # databases, the KEV and EPSS feeds), so it runs weekly and on demand, and on pull requests
-# only when this file changes.
+# only when this file or the tool's code changes.
 
 on:
   workflow_dispatch:
@@ -15,6 +15,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/demo.yml
+      - src/main/**
 
 permissions:
   contents: read

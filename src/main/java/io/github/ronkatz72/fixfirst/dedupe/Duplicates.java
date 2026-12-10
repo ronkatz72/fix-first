@@ -1,0 +1,229 @@
+package io.github.ronkatz72.fixfirst.dedupe;
+
+import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.Location;
+import io.github.ronkatz72.fixfirst.model.Secrets;
+import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
+import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Merges findings that different tools report for the same issue, so each issue is listed once.
+ *
+ * <p>Two findings are the same issue only when they come from different tools and:
+ * <ul>
+ *   <li><b>dependencies:</b> share a CVE, name the same package and version, and point to the
+ *       same manifest file. Lines are ignored: some scanners give the dependency's line, others
+ *       none.</li>
+ *   <li><b>code:</b> share a CWE and point to the same line of the same file.</li>
+ *   <li><b>secrets:</b> both come from a secret scanner and point to the same line of the same
+ *       file.</li>
+ * </ul>
+ * Anything else is left alone. A missed duplicate costs one extra line in the report; a wrong
+ * merge hides a separate piece of work, so every rule errs on the side of not merging. Findings
+ * from the same tool are never merged: a tool reporting something twice usually means two rules
+ * or two places. Suppressed findings are not merged either.
+ *
+ * <p>"Same file" allows for tools reporting paths from different roots: {@code pom.xml} and
+ * {@code /home/runner/work/app/pom.xml} match, because one ends with the other at a path
+ * boundary. {@code a/pom.xml} and {@code b/pom.xml} do not.
+ */
+public final class Duplicates {
+
+    private enum Kind { DEPENDENCY, CODE, SECRET }
+
+    private Duplicates() {
+    }
+
+    /**
+     * @param ranked findings in the order to fix them, as returned by {@link Prioritizer#rank}
+     * @return the same findings with duplicates merged into the first (most urgent) report of
+     *         each issue, which lists the others in {@link RankedFinding#duplicates()}; still in
+     *         {@link Prioritizer#ORDER}
+     */
+    public static List<RankedFinding> merge(List<RankedFinding> ranked) {
+        List<Group> groups = new ArrayList<>();
+        Map<String, List<Group>> byBucket = new HashMap<>();
+
+        for (RankedFinding r : ranked) {
+            Optional<String> bucket = bucket(r.finding());
+            if (bucket.isEmpty()) {
+                groups.add(new Group(r));
+                continue;
+            }
+            List<Group> candidates = byBucket.computeIfAbsent(bucket.get(), k -> new ArrayList<>());
+            Group match = null;
+            for (Group g : candidates) {
+                if (g.accepts(r.finding())) {
+                    match = g;
+                    break;
+                }
+            }
+            if (match != null) {
+                match.add(r.finding());
+            } else {
+                Group g = new Group(r);
+                groups.add(g);
+                candidates.add(g);
+            }
+        }
+
+        List<RankedFinding> merged = new ArrayList<>(groups.size());
+        for (Group g : groups) {
+            merged.add(g.toRankedFinding());
+        }
+        merged.sort(Prioritizer.ORDER);
+        return merged;
+    }
+
+    /**
+     * A coarse key that every possible duplicate of the finding shares, so only findings in the
+     * same bucket are compared. Empty when the finding can never be merged.
+     */
+    private static Optional<String> bucket(Finding f) {
+        if (f.suppressed()) {
+            return Optional.empty();
+        }
+        Optional<Kind> kind = kind(f);
+        if (kind.isEmpty()) {
+            return Optional.empty();
+        }
+        String file = fileName(f.location().uri());
+        if (file.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(switch (kind.get()) {
+            case DEPENDENCY -> {
+                PackageRef p = PackageRef.fromMessage(f.message()).orElseThrow();
+                yield "dep|" + file + "|" + p.name() + "|" + p.version();
+            }
+            case CODE -> "code|" + file + "|" + f.location().startLine();
+            case SECRET -> "secret|" + file + "|" + f.location().startLine();
+        });
+    }
+
+    private static Optional<Kind> kind(Finding f) {
+        if (!f.cves().isEmpty() && PackageRef.fromMessage(f.message()).isPresent()) {
+            return Optional.of(Kind.DEPENDENCY);
+        }
+        boolean hasLine = f.location().startLine() > 0;
+        if (hasLine && Secrets.isSecretFinding(f.tool(), List.of())) {
+            return Optional.of(Kind.SECRET);
+        }
+        if (hasLine && !f.cwes().isEmpty()) {
+            return Optional.of(Kind.CODE);
+        }
+        return Optional.empty();
+    }
+
+    /** True when the two findings are the same issue; called only within a bucket. */
+    static boolean sameIssue(Finding a, Finding b) {
+        if (a.tool().equalsIgnoreCase(b.tool()) || a.suppressed() || b.suppressed()) {
+            return false;
+        }
+        Optional<Kind> kind = kind(a);
+        if (kind.isEmpty() || !kind.equals(kind(b))) {
+            return false;
+        }
+        if (!samePath(a.location().uri(), b.location().uri())) {
+            return false;
+        }
+        return switch (kind.get()) {
+            case DEPENDENCY -> !Collections.disjoint(a.cves(), b.cves())
+                    && PackageRef.fromMessage(a.message()).equals(PackageRef.fromMessage(b.message()));
+            case CODE -> a.location().startLine() == b.location().startLine()
+                    && !Collections.disjoint(a.cwes(), b.cwes());
+            case SECRET -> a.location().startLine() == b.location().startLine();
+        };
+    }
+
+    /** Equal, or one ends with the other at a '/' boundary. Backslashes count as '/'. */
+    static boolean samePath(String a, String b) {
+        String x = normalize(a);
+        String y = normalize(b);
+        if (x.isEmpty() || y.isEmpty()) {
+            return false;
+        }
+        return x.equals(y) || x.endsWith("/" + y) || y.endsWith("/" + x);
+    }
+
+    private static String normalize(String uri) {
+        String p = uri.replace('\\', '/');
+        while (p.startsWith("./")) {
+            p = p.substring(2);
+        }
+        return p;
+    }
+
+    private static String fileName(String uri) {
+        String p = normalize(uri);
+        return p.substring(p.lastIndexOf('/') + 1);
+    }
+
+    /** The first (most urgent) report of an issue and the other tools' reports of it. */
+    private static final class Group {
+        private final RankedFinding first;
+        private final List<Finding> others = new ArrayList<>();
+
+        Group(RankedFinding first) {
+            this.first = first;
+        }
+
+        boolean accepts(Finding f) {
+            if (!sameIssue(first.finding(), f)) {
+                return false;
+            }
+            // One report per tool in a group: a second report from a tool already here is a
+            // separate finding of that tool, not another tool confirming this one.
+            for (Finding o : others) {
+                if (o.tool().equalsIgnoreCase(f.tool())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void add(Finding f) {
+            others.add(f);
+        }
+
+        RankedFinding toRankedFinding() {
+            if (others.isEmpty()) {
+                return first;
+            }
+            Finding shown = first.finding();
+            List<Finding> rest = new ArrayList<>(others);
+            // Show the most precise location: some tools give no line for a dependency. When a
+            // report with a line ties with the first one (same severity and score), show that
+            // report instead; otherwise keep the first one and borrow the line.
+            if (shown.location().startLine() == 0) {
+                for (Finding o : others) {
+                    if (o.location().startLine() == 0) {
+                        continue;
+                    }
+                    if (o.severity() == shown.severity()
+                            && Objects.equals(o.securitySeverity(), shown.securitySeverity())) {
+                        rest.remove(o);
+                        rest.add(0, shown);
+                        shown = o;
+                    } else {
+                        Location line = o.location();
+                        shown = new Finding(shown.tool(), shown.ruleId(), shown.severity(),
+                                shown.securitySeverity(), shown.message(), line, shown.cwes(), shown.cves(),
+                                shown.suppressed());
+                    }
+                    break;
+                }
+            }
+            return new RankedFinding(shown, first.priority(), first.kev(), first.epssCve(), first.epss(),
+                    first.epssPercentile(), first.reasons(), rest);
+        }
+    }
+}

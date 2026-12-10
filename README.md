@@ -48,7 +48,7 @@ Active development. What works today:
 - [x] Merge several scans into one ranked list
 - [x] Flag vulnerabilities known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
 - [x] Rank by real-world exploit likelihood ([EPSS](https://www.first.org/epss/))
-- [ ] Detect the same issue reported by more than one tool
+- [x] Detect the same issue reported by more than one tool ([how](#how-duplicates-are-merged))
 - [ ] Markdown and HTML reports
 - [x] End-to-end demo in CI against a deliberately vulnerable application ([below](#demo-on-real-scanner-output))
 - [ ] Read non-SARIF formats, starting with Sonatype Lifecycle (Nexus IQ) policy reports
@@ -259,10 +259,44 @@ score is higher than that of 99.9% of all scored CVEs.
 The EPSS threshold of 0.1 means "at least a 10% chance of exploitation in the next 30 days".
 Raise it to be stricter, lower it to be more cautious.
 
+## How duplicates are merged
+
+Running more than one scanner of a kind is common, and they overlap: on the demo, Trivy and
+OSV-Scanner report the same XStream CVEs. fix-first lists each issue once, with every tool
+that reported it:
+
+```text
+  1. CRITICAL 10.0  [Trivy] CVE-2021-44228
+     pom.xml:1
+     CVE-2021-44228  KEV  EPSS 0.944 (top 0.1%)
+     reported by: Trivy, osv-scanner
+```
+
+Two findings are merged only when they come from different tools and are clearly the same
+issue:
+
+| Kind | Same issue when |
+|---|---|
+| Dependencies | they share a CVE and name the same package, the same version and the same manifest file. Lines are ignored, because OSV-Scanner gives none. |
+| Code | they share a CWE and point to the same line of the same file. |
+| Secrets | both come from a secret scanner and point to the same line of the same file. |
+
+"Same file" allows for tools reporting from different roots: `pom.xml` and
+`/home/runner/work/app/pom.xml` match, `a/pom.xml` and `b/pom.xml` do not. SARIF has no field
+for the package, so it is read from the message, in the formats of Trivy and OSV-Scanner;
+findings from other dependency scanners are not merged until their format is added.
+
+Every rule errs on the side of not merging. A missed duplicate costs one extra line in the
+report; a wrong merge hides a separate piece of work. So the same CVE in Jackson 2 and in
+Jackson 3 stays two findings (two upgrades), and a tool reporting something twice is left
+alone. The merged finding keeps the highest priority and score of its reports, and the most
+precise location.
+
 ## Tested scanners
 
 The parser has no scanner-specific code: it reads the SARIF standard and tolerates the ways
-tools fill it in differently. The test fixtures follow each tool's real output structure,
+tools fill it in differently. The only tool-specific part is reading package names from
+messages, to merge duplicates. The test fixtures follow each tool's real output structure,
 taken from its source code or documentation; they are written by hand, not captured from
 real scans, and contain no real code or secrets.
 
@@ -272,6 +306,7 @@ real scans, and contain no real code or secrets.
 | CodeQL | Code (SAST) | Numeric `security-severity`. CWE as `external/cwe/cwe-089`. Results may reference rules by index only. |
 | Checkmarx One | Code and dependencies | `security-severity` in coarse steps (9.0, 7.0, 4.0 ...). Rule ids like `SQL Injection - <queryId> (sast)`. **No CWE ids.** |
 | Trivy | Dependencies (SCA) | Rule id is the CVE. Score as a string. Location is the manifest, not a code line. |
+| OSV-Scanner | Dependencies (SCA) | Rule id is the CVE (or another advisory id), aliases in `deprecatedIds`. Location is an absolute `file://` URI with no line. Package and version only in the message. |
 | Checkov | Infrastructure as code | Failed checks as `error`. Skipped checks included with a `suppressions` entry. Paths are percent-encoded. |
 | Gitleaks | Secrets | **No level and no score**, so fix-first ranks by credential type. The secret itself is in `region.snippet.text`. |
 

@@ -136,6 +136,29 @@ class FixFirstTest {
     }
 
     @Test
+    void mergesTheSameVulnerabilityReportedByTwoDependencyScanners() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--kev", intel("kev.json"), "--epss", intel("epss.csv"),
+                fixture("trivy.sarif"), fixture("osv-scanner.sarif")));
+        String report = out.toString(StandardCharsets.UTF_8);
+
+        // Log4Shell and Text4Shell match in both files; reactor-netty does not, because OSV-Scanner
+        // reports a different version (1.1.11 against Trivy's 1.1.12).
+        assertTrue(report.startsWith("4 findings:"), report);
+        assertTrue(report.contains("2 duplicate reports merged"), report);
+        assertEquals(1, count(report, "CVE-2021-44228  KEV"), "Log4Shell listed once: " + report);
+        assertEquals(2, count(report, "reported by: Trivy, osv-scanner"), report);
+        assertEquals(2, count(report, "CVE-2023-34062  EPSS"), "different versions stay apart: " + report);
+    }
+
+    private static int count(String text, String part) {
+        int n = 0;
+        for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) {
+            n++;
+        }
+        return n;
+    }
+
+    @Test
     void acceptsOptionValuesWithEqualsSign() throws Exception {
         assertEquals(FixFirst.EXIT_OK, run("--kev=" + intel("kev.json"), "--epss-threshold=0.5", fixture("trivy.sarif")));
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("CISA KEV"));
