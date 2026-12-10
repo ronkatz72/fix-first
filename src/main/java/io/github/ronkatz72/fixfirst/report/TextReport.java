@@ -1,5 +1,6 @@
 package io.github.ronkatz72.fixfirst.report;
 
+import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
@@ -36,11 +37,12 @@ public final class TextReport {
 
     /** Prints findings ranked by severity alone, without exploitation data. */
     public static void print(List<Finding> findings, PrintStream out, boolean includeSuppressed) {
-        print(Prioritizer.withoutIntel().rank(findings), out, includeSuppressed, "");
+        print(Duplicates.merge(Prioritizer.withoutIntel().rank(findings)), out, includeSuppressed, "");
     }
 
     /**
      * @param ranked            findings in the order to fix them, as returned by {@link Prioritizer#rank}
+     *                          and, to list each issue once, {@link Duplicates#merge}
      * @param includeSuppressed when false (the default), findings the scanner marked as suppressed
      *                          are counted but not listed. When true they are listed in a
      *                          separate section after the ranked list, without a rank, so the
@@ -62,6 +64,11 @@ public final class TextReport {
                 active.size(),
                 counts.get(Severity.CRITICAL), counts.get(Severity.HIGH), counts.get(Severity.MEDIUM),
                 counts.get(Severity.LOW), counts.get(Severity.INFO));
+        int duplicates = active.stream().mapToInt(r -> r.duplicates().size()).sum();
+        if (duplicates > 0) {
+            out.printf("%d duplicate %s merged: the same issue reported by more than one tool is listed once%n",
+                    duplicates, duplicates == 1 ? "report" : "reports");
+        }
         if (!intelSummary.isEmpty()) {
             long inKev = active.stream().filter(RankedFinding::inKev).count();
             long raised = active.stream().filter(RankedFinding::raised).count();
@@ -112,6 +119,9 @@ public final class TextReport {
         }
         if (!tags.isEmpty()) {
             out.printf("     %s%n", String.join("  ", tags));
+        }
+        if (!r.duplicates().isEmpty()) {
+            out.printf("     reported by: %s%n", String.join(", ", r.tools().stream().map(TextReport::clean).toList()));
         }
         if (!r.reasons().isEmpty()) {
             String from = r.raised() ? "raised from " + f.severity() + ": " : "";

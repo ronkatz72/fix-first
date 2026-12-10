@@ -48,7 +48,7 @@ jobs:
           cd src/test/resources/sarif
           java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" \
             semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
-            trivy.sarif checkov.sarif gitleaks.sarif
+            trivy.sarif osv-scanner.sarif checkov.sarif gitleaks.sarif
 
       - name: Lint the bash wrapper
         run: shellcheck fix-first.sh
@@ -81,7 +81,7 @@ jobs:
           cd src/test/resources/sarif
           "$GITHUB_WORKSPACE/fix-first.sh" \
             semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
-            trivy.sarif checkov.sarif gitleaks.sarif > "$RUNNER_TEMP/report.txt"
+            trivy.sarif osv-scanner.sarif checkov.sarif gitleaks.sarif > "$RUNNER_TEMP/report.txt"
           cat "$RUNNER_TEMP/report.txt"
           {
             echo "## fix-first report with live CISA KEV and EPSS data"

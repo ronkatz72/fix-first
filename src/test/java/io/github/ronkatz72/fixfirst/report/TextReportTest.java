@@ -167,4 +167,27 @@ class TextReportTest {
     void formatsEpssWithoutClaimingCertainty(double epss, String expected) {
         assertEquals(expected, TextReport.epssScore(epss));
     }
+
+    @Test
+    void listsEachIssueOnceAndNamesEveryToolThatReportedIt() {
+        Finding semgrep = new Finding("Semgrep OSS", "tainted-sql", Severity.HIGH, null, "SQL injection",
+                new Location("src/Login.java", 42), Set.of("CWE-89"), Set.of(), false);
+        Finding codeql = new Finding("CodeQL", "java/sql-injection", Severity.HIGH, 8.8, "SQL injection",
+                new Location("src/Login.java", 42), Set.of("CWE-89"), Set.of(), false);
+
+        String out = render(List.of(semgrep, codeql), false);
+
+        assertTrue(out.startsWith("1 findings:"), out);
+        assertTrue(out.contains("1 duplicate report merged: the same issue reported by more than one tool"
+                + " is listed once"), out);
+        assertTrue(out.contains("reported by: CodeQL, Semgrep OSS"), out);
+        assertFalse(out.contains("tainted-sql"), "the merged report is not listed again: " + out);
+    }
+
+    @Test
+    void saysNothingAboutDuplicatesWhenThereAreNone() {
+        String out = render(List.of(finding("r1", Severity.HIGH, 7.5)), false);
+        assertFalse(out.contains("duplicate"), out);
+        assertFalse(out.contains("reported by"), out);
+    }
 }

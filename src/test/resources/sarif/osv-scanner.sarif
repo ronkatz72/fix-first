@@ -1,0 +1,63 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "osv-scanner",
+          "informationUri": "https://github.com/google/osv-scanner",
+          "rules": [
+            {
+              "id": "CVE-2021-44228",
+              "name": "CVE-2021-44228",
+              "shortDescription": { "text": "CVE-2021-44228: Remote code injection in Log4j" },
+              "deprecatedIds": ["CVE-2021-44228", "GHSA-jfh8-c2jp-5v3q"],
+              "properties": { "security-severity": "10" }
+            },
+            {
+              "id": "CVE-2022-42889",
+              "name": "CVE-2022-42889",
+              "shortDescription": { "text": "CVE-2022-42889: Arbitrary code execution in Apache Commons Text" },
+              "deprecatedIds": ["CVE-2022-42889", "GHSA-599f-7c49-w659"],
+              "properties": { "security-severity": "9.8" }
+            },
+            {
+              "id": "CVE-2023-34062",
+              "name": "CVE-2023-34062",
+              "shortDescription": { "text": "CVE-2023-34062: Reactor Netty HTTP Server directory traversal" },
+              "deprecatedIds": ["CVE-2023-34062", "GHSA-xjhv-p3fv-x24r"],
+              "properties": { "security-severity": "5.3" }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CVE-2021-44228",
+          "level": "warning",
+          "message": { "text": "Package 'org.apache.logging.log4j:log4j-core@2.14.1' is vulnerable to 'CVE-2021-44228' (also known as 'GHSA-jfh8-c2jp-5v3q')." },
+          "locations": [
+            { "physicalLocation": { "artifactLocation": { "uri": "file:///builds/example/pom.xml" } } }
+          ]
+        },
+        {
+          "ruleId": "CVE-2022-42889",
+          "level": "warning",
+          "message": { "text": "Package 'org.apache.commons:commons-text@1.9' is vulnerable to 'CVE-2022-42889' (also known as 'GHSA-599f-7c49-w659')." },
+          "locations": [
+            { "physicalLocation": { "artifactLocation": { "uri": "file:///builds/example/pom.xml" } } }
+          ]
+        },
+        {
+          "ruleId": "CVE-2023-34062",
+          "level": "warning",
+          "message": { "text": "Package 'io.projectreactor.netty:reactor-netty-http@1.1.11' is vulnerable to 'CVE-2023-34062' (also known as 'GHSA-xjhv-p3fv-x24r')." },
+          "locations": [
+            { "physicalLocation": { "artifactLocation": { "uri": "file:///builds/example/pom.xml" } } }
+          ]
+        }
+      ]
+    }
+  ]
+}

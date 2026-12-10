@@ -6,7 +6,7 @@ name: Demo
 #
 # Separate from CI: it depends on outside services (the scanners' rule and vulnerability
 # databases, the KEV and EPSS feeds), so it runs weekly and on demand, and on pull requests
-# only when this file changes.
+# only when this file or the tool's code changes.
 
 on:
   workflow_dispatch:
@@ -15,6 +15,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/demo.yml
+      - src/main/**
 
 permissions:
   contents: read
@@ -36,6 +37,8 @@ env:
   TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
   GITLEAKS_VERSION: 8.30.1
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  GRYPE_VERSION: 0.122.1
+  GRYPE_SHA256: f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
   OSV_SCANNER_VERSION: 2.7.1
   OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
   SEMGREP_VERSION: 1.188.0
@@ -79,7 +82,7 @@ jobs:
           exit 1
 
       # Semgrep is not installed here: it runs from its Docker image, pinned by digest, below.
-      - name: Install Trivy, OSV-Scanner and Gitleaks
+      - name: Install Trivy, OSV-Scanner, Grype and Gitleaks
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/bin"
@@ -93,6 +96,9 @@ jobs:
           fetch trivy.tar.gz \
             "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
             "$TRIVY_SHA256" trivy
+          fetch grype.tar.gz \
+            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz" \
+            "$GRYPE_SHA256" grype
           fetch gitleaks.tar.gz \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             "$GITLEAKS_SHA256" gitleaks
@@ -105,7 +111,7 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
 
       # Each scanner runs from the WebGoat directory and scans ".". Semgrep, Trivy and Gitleaks
-      # then report paths relative to it; OSV-Scanner reports absolute paths.
+      # then report paths relative to it; OSV-Scanner reports absolute paths, Grype "/pom.xml".
       # Semgrep (SAST): reads the source code for unsafe patterns, such as user input reaching
       # a SQL query, an XML parser or a file path.
       - name: Semgrep (code)
@@ -152,6 +158,13 @@ jobs:
             --format sarif --output-file "$RUNNER_TEMP/sarif/osv-scanner.sarif" || status=$?
           [ "$status" -le 1 ]
 
+      # Grype (SCA): Anchore's dependency scanner, a third view of the same dependencies.
+      # --by-cve reports CVE ids; by default Grype uses GitHub advisory ids (GHSA) for Java,
+      # which KEV and EPSS do not know.
+      - name: Grype (dependencies)
+        working-directory: webgoat
+        run: grype dir:. --by-cve --output sarif --file "$RUNNER_TEMP/sarif/grype.sarif"
+
       # Gitleaks (secret scanning): finds passwords, keys and tokens committed into the code.
       # --redact keeps the secrets themselves out of the report and the uploaded artifact.
       - name: Gitleaks (secrets)
@@ -166,12 +179,12 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/sarif"
-          "$GITHUB_WORKSPACE/fix-first.sh" semgrep.sarif trivy.sarif osv-scanner.sarif gitleaks.sarif \
+          "$GITHUB_WORKSPACE/fix-first.sh" semgrep.sarif trivy.sarif osv-scanner.sarif grype.sarif gitleaks.sarif \
             | tee "$RUNNER_TEMP/report.txt"
           {
             echo "## fix-first on OWASP WebGoat"
             echo
-            echo "Semgrep ${SEMGREP_VERSION} (\`p/java\` rules), Trivy ${TRIVY_VERSION}, OSV-Scanner ${OSV_SCANNER_VERSION} and Gitleaks ${GITLEAKS_VERSION} on"
+            echo "Semgrep ${SEMGREP_VERSION} (\`p/java\` rules), Trivy ${TRIVY_VERSION}, OSV-Scanner ${OSV_SCANNER_VERSION}, Grype ${GRYPE_VERSION} and Gitleaks ${GITLEAKS_VERSION} on"
             echo "[WebGoat at ${WEBGOAT_COMMIT:0:7}](https://github.com/WebGoat/WebGoat/tree/${WEBGOAT_COMMIT}),"
             echo "ranked with today's CISA KEV catalog and EPSS scores. The SARIF files are attached to this run."
             echo

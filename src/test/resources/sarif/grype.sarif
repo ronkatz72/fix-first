@@ -1,0 +1,59 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "grype",
+          "version": "0.122.1",
+          "informationUri": "https://github.com/anchore/grype",
+          "rules": [
+            {
+              "id": "CVE-2021-44228-log4j-core",
+              "name": "JavaMatcherExactDirectMatch",
+              "shortDescription": { "text": "CVE-2021-44228 critical vulnerability for log4j-core package" },
+              "fullDescription": { "text": "Version 2.14.1 is affected with an available fix in versions 2.15.0" },
+              "properties": { "security-severity": "10.0" }
+            },
+            {
+              "id": "CVE-2022-42889-commons-text",
+              "name": "JavaMatcherExactDirectMatch",
+              "shortDescription": { "text": "CVE-2022-42889 critical vulnerability for commons-text package" },
+              "fullDescription": { "text": "Version 1.9 is affected with an available fix in versions 1.10.0" },
+              "properties": { "security-severity": "9.8" }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CVE-2021-44228-log4j-core",
+          "level": "error",
+          "message": { "text": "A critical vulnerability in java-archive package: log4j-core, version 2.14.1 was found at: /pom.xml" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "/pom.xml" },
+                "region": { "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 1 }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "CVE-2022-42889-commons-text",
+          "level": "error",
+          "message": { "text": "A critical vulnerability in java-archive package: commons-text, version 1.10.0 was found at: /pom.xml" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "/pom.xml" },
+                "region": { "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 1 }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
