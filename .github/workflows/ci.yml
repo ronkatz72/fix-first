@@ -66,6 +66,11 @@ jobs:
           echo "JSON findings: $findings, SARIF results: $results"
           [ "$findings" -gt 0 ] && [ "$findings" = "$results" ]
           [ "$(jq -r '.format' "$RUNNER_TEMP/report.json")" = "fix-first/1" ]
+          # The jar's version, from its manifest, is the SARIF driver's semanticVersion.
+          version=$(unzip -p "$jar" META-INF/MANIFEST.MF | sed -n 's/^Implementation-Version: //p' | tr -d '\r')
+          echo "jar version: $version"
+          [ -n "$version" ]
+          [ "$(jq -r '.runs[0].tool.driver.semanticVersion' "$RUNNER_TEMP/report.sarif")" = "$version" ]
           java -jar "$jar" --format sarif --output "$RUNNER_TEMP/again.sarif" "$RUNNER_TEMP/report.sarif" "${scans[@]}"
           cmp "$RUNNER_TEMP/report.sarif" "$RUNNER_TEMP/again.sarif"
 

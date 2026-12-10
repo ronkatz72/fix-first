@@ -67,6 +67,11 @@ public final class SarifReport implements ReportFormat {
     }
 
     static ObjectNode sarif(List<RankedFinding> ranked, ReportContext context) {
+        return sarif(ranked, context, FixFirstVersion.get());
+    }
+
+    /** @param version fix-first's version for the driver; empty leaves it out */
+    static ObjectNode sarif(List<RankedFinding> ranked, ReportContext context, String version) {
         List<RankedFinding> shown = ranked.stream()
                 .filter(r -> context.includeSuppressed() || !r.finding().suppressed())
                 .toList();
@@ -97,7 +102,6 @@ public final class SarifReport implements ReportFormat {
         ObjectNode driver = run.putObject("tool").putObject("driver");
         driver.put("name", TOOL_NAME);
         driver.put("informationUri", INFORMATION_URI);
-        String version = FixFirstVersion.get();
         if (!version.isEmpty()) {
             driver.put("semanticVersion", version);
         }

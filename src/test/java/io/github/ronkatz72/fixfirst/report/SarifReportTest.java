@@ -150,18 +150,26 @@ class SarifReportTest {
         }
     }
 
+    private static JsonNode driver(String version) {
+        return SarifReport.sarif(List.of(), ReportContext.withoutIntel(false), version)
+                .get("runs").get(0).get("tool").get("driver");
+    }
+
     @Test
-    void leavesTheVersionOutWhenNotRunFromTheJar() throws Exception {
-        // Under "mvn test" there is no jar manifest, so no Implementation-Version: the driver
-        // must then have no version field at all, rather than an empty or null one.
-        JsonNode driver = run(List.of(), false).get("tool").get("driver");
+    void writesTheVersionAsSemanticVersionOnly() {
+        JsonNode driver = driver("0.1.0");
+        assertEquals("0.1.0", driver.get("semanticVersion").asText());
+        // One version field is enough; "version" is SARIF's free-form alternative.
+        assertFalse(driver.has("version"), driver.toString());
+    }
+
+    @Test
+    void leavesTheVersionOutWhenThereIsNone() {
+        // Under "mvn test" there is no jar manifest, so no Implementation-Version: no version
+        // field at all, rather than an empty or null one.
+        JsonNode driver = driver("");
         assertEquals("fix-first", driver.get("name").asText());
-        String version = FixFirstVersion.get();
-        if (version.isEmpty()) {
-            assertFalse(driver.has("semanticVersion"), driver.toString());
-            assertFalse(driver.has("version"), driver.toString());
-        } else {
-            assertEquals(version, driver.get("semanticVersion").asText());
-        }
+        assertFalse(driver.has("semanticVersion"), driver.toString());
+        assertFalse(driver.has("version"), driver.toString());
     }
 }
