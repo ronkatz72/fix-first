@@ -1,0 +1,143 @@
+name: fix-first
+description: Rank SARIF findings from several scanners by CISA KEV and EPSS, with duplicates merged
+author: Ron Katz
+branding:
+  icon: list
+  color: red
+
+# Usage, after the scanners have written their SARIF files:
+#
+#   - uses: ronkatz72/fix-first@<commit SHA> # v0.1.0
+#     with:
+#       sarif: |
+#         semgrep.sarif
+#         trivy.sarif
+#   - uses: github/codeql-action/upload-sarif@<commit SHA>
+#     with:
+#       sarif_file: fix-first.sarif
+#       category: fix-first
+#
+# The action downloads the release jar, checks its build attestation (it must have been built
+# by this repository's release workflow), downloads today's KEV and EPSS data and runs the jar.
+# It needs Java 21 or later; GitHub-hosted runners have it.
+
+inputs:
+  sarif:
+    description: >
+      Scanner SARIF files to rank: paths or glob patterns (** included), separated by spaces or
+      new lines. Patterns that match nothing are an error.
+    required: true
+  format:
+    description: Report format, text, json or sarif.
+    default: sarif
+  output:
+    description: Report file. Empty writes the report to the job log.
+    default: fix-first.sarif
+  args:
+    description: >
+      Other fix-first options, separated by spaces, for example
+      "--epss-threshold 0.2 --include-suppressed". Values cannot contain spaces.
+    default: ""
+  version:
+    description: fix-first version to download. The default is the release this action belongs to.
+    default: "0.1.0"
+  jar:
+    description: >
+      Path to a fix-first jar to run instead of downloading the release, for example one your
+      organization built and approved. No attestation check is done on it.
+    default: ""
+  token:
+    description: Token used to check the attestation. Needs no permissions on your repository.
+    default: ${{ github.token }}
+
+outputs:
+  report:
+    description: Path of the report file, empty when the report went to the job log.
+    value: ${{ steps.run.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    # Every input reaches the scripts through environment variables, never through the script
+    # text, so no input value can run commands.
+    - name: Get fix-first
+      id: jar
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        JAR: ${{ inputs.jar }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$JAR" ]]; then
+          [[ -f "$JAR" ]] || { echo "::error::jar not found: $JAR"; exit 1; }
+          echo "path=$JAR" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::version must look like 1.2.3, got '$VERSION'"; exit 1
+        fi
+        dir="$RUNNER_TEMP/fix-first-$VERSION"
+        jar="$dir/fix-first-$VERSION.jar"
+        mkdir -p "$dir"
+        curl --silent --show-error --fail --location \
+             --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 120 \
+             --output "$jar" \
+             "https://github.com/ronkatz72/fix-first/releases/download/v$VERSION/fix-first-$VERSION.jar"
+        # Proves the jar was built by the release workflow of this repository, from main.
+        gh attestation verify "$jar" \
+           --repo ronkatz72/fix-first \
+           --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml \
+           --source-ref refs/heads/main \
+           --deny-self-hosted-runners
+        echo "path=$jar" >> "$GITHUB_OUTPUT"
+
+    - name: Rank findings
+      id: run
+      shell: bash
+      env:
+        FIX_FIRST_JAR: ${{ steps.jar.outputs.path }}
+        FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+        SARIF: ${{ inputs.sarif }}
+        FORMAT: ${{ inputs.format }}
+        OUTPUT: ${{ inputs.output }}
+        ARGS: ${{ inputs.args }}
+        SCRIPT: ${{ github.action_path }}/fix-first.sh
+      run: |
+        set -euo pipefail
+        shopt -s globstar nullglob
+
+        # GitHub-hosted runners have Java 21 installed but may default to an older one.
+        for home in "${JAVA_HOME_21_X64:-}" "${JAVA_HOME_21_ARM64:-}"; do
+          [[ -n "$home" ]] || continue
+          # On Windows the variable holds a C:\ path; bash needs /c/... in PATH.
+          command -v cygpath >/dev/null && home="$(cygpath -u "$home")"
+          if [[ -d "$home/bin" ]]; then export PATH="$home/bin:$PATH"; break; fi
+        done
+
+        if command -v cygpath >/dev/null; then
+          SCRIPT="$(cygpath -u "$SCRIPT")"
+          FIX_FIRST_JAR="$(cygpath -u "$FIX_FIRST_JAR")"
+          FIX_FIRST_CACHE="$(cygpath -u "$FIX_FIRST_CACHE")"
+          export FIX_FIRST_JAR FIX_FIRST_CACHE
+        fi
+
+        files=()
+        read -ra patterns <<<"$(tr '\n' ' ' <<<"$SARIF")"
+        for pattern in "${patterns[@]}"; do
+          # Glob expansion is wanted here; a pattern without wildcards stays as written.
+          # shellcheck disable=SC2206
+          matches=($pattern)
+          for file in "${matches[@]}"; do
+            [[ -f "$file" ]] || { echo "::error::no file matches '$pattern'"; exit 1; }
+          done
+          (( ${#matches[@]} > 0 )) || { echo "::error::no file matches '$pattern'"; exit 1; }
+          files+=("${matches[@]}")
+        done
+        (( ${#files[@]} > 0 )) || { echo "::error::the sarif input is empty"; exit 1; }
+
+        read -ra extra <<<"$ARGS"
+        options=(--format "$FORMAT")
+        [[ -n "$OUTPUT" ]] && options+=(--output "$OUTPUT")
+        bash "$SCRIPT" "${options[@]}" "${extra[@]}" -- "${files[@]}"
+        echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
