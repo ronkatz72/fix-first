@@ -149,4 +149,19 @@ class SarifReportTest {
             assertEquals(ranked.get(i).finding().cwes(), back.get(i).cwes());
         }
     }
+
+    @Test
+    void leavesTheVersionOutWhenNotRunFromTheJar() throws Exception {
+        // Under "mvn test" there is no jar manifest, so no Implementation-Version: the driver
+        // must then have no version field at all, rather than an empty or null one.
+        JsonNode driver = run(List.of(), false).get("tool").get("driver");
+        assertEquals("fix-first", driver.get("name").asText());
+        String version = FixFirstVersion.get();
+        if (version.isEmpty()) {
+            assertFalse(driver.has("semanticVersion"), driver.toString());
+            assertFalse(driver.has("version"), driver.toString());
+        } else {
+            assertEquals(version, driver.get("semanticVersion").asText());
+        }
+    }
 }
