@@ -158,8 +158,12 @@ jobs:
             # Which entries differ, by CRC, to show the cause.
             curl --silent --show-error --fail --location --proto '=https' --max-time 60 --output release.jar \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/fix-first-$VERSION.jar"
-            diff <(unzip -v release.jar | awk 'NR>3 {print $7, $8}' | sort -k2) \
-                 <(unzip -v rebuild/target/fix-first.jar | awk 'NR>3 {print $7, $8}' | sort -k2) || true
+            # Python, because Windows runners have no unzip: name, CRC, size, attributes, time.
+            list='import sys, zipfile
+          for i in zipfile.ZipFile(sys.argv[1]).infolist():
+              print(i.filename, format(i.CRC, "08x"), i.file_size, format(i.external_attr, "x"), i.date_time)'
+            py=$(command -v python3 || command -v python)
+            diff <("$py" -c "$list" release.jar) <("$py" -c "$list" rebuild/target/fix-first.jar) || true
             exit 1
           fi
           echo "The jar rebuilt from v$VERSION on $RUNNER_OS is identical to the release."
