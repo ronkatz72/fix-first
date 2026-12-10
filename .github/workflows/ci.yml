@@ -74,8 +74,18 @@ jobs:
           java -jar "$jar" --format sarif --output "$RUNNER_TEMP/again.sarif" "$RUNNER_TEMP/report.sarif" "${scans[@]}"
           cmp "$RUNNER_TEMP/report.sarif" "$RUNNER_TEMP/again.sarif"
 
-      - name: Lint the bash wrapper
-        run: shellcheck fix-first.sh .github/scripts/fetch-verified.sh
+      # Also the bash inside action.yml and the release workflow, extracted with yq.
+      - name: Lint the bash scripts
+        run: |
+          set -euo pipefail
+          shellcheck fix-first.sh .github/scripts/fetch-verified.sh
+          mkdir -p "$RUNNER_TEMP/lint"
+          for i in 0 1; do
+            yq ".runs.steps[$i].run" action.yml > "$RUNNER_TEMP/lint/action-$i.sh"
+          done
+          yq '.jobs.release.steps[] | select(.run != null) | .run' .github/workflows/release.yml \
+            > "$RUNNER_TEMP/lint/release.sh"
+          shellcheck --shell=bash "$RUNNER_TEMP"/lint/*.sh
 
       # Both wrapper scripts with fixed data: offline mode and a pre-filled cache, so the
       # result does not depend on the live feeds.
@@ -93,6 +103,62 @@ jobs:
             grep -q "1 known to be exploited (CISA KEV)" "$RUNNER_TEMP/out.txt"
             grep -q "EPSS 0.944 (top 0.1%)" "$RUNNER_TEMP/out.txt"
           done
+
+      # The GitHub Action in action.yml, run from this checkout with the jar just built and the
+      # fixture data, so the result can be compared with running the jar directly.
+      - name: Prepare fixture data for the action
+        run: |
+          mkdir -p "$RUNNER_TEMP/fix-first-data"
+          cp src/test/resources/intel/kev.json "$RUNNER_TEMP/fix-first-data/kev.json"
+          gzip -c src/test/resources/intel/epss.csv > "$RUNNER_TEMP/fix-first-data/epss.csv.gz"
+          # Paths with spaces, in the input patterns and in the output.
+          mkdir -p "My Scans/sub dir" "$RUNNER_TEMP/report dir"
+          cp src/test/resources/sarif/trivy.sarif "My Scans/trivy scan.sarif"
+          cp src/test/resources/sarif/gitleaks.sarif src/test/resources/sarif/grype.sarif "My Scans/sub dir/"
+
+      - name: Run the action
+        id: action
+        uses: ./
+        env:
+          FIX_FIRST_OFFLINE: "1"
+        with:
+          jar: target/fix-first.jar
+          output: ${{ runner.temp }}/report dir/fix first.sarif
+          sarif: |
+            My Scans/trivy scan.sarif
+            My Scans/**/g*.sarif
+
+      - name: Check the action's report
+        env:
+          REPORT: ${{ steps.action.outputs.report }}
+        run: |
+          set -euo pipefail
+          cd src/test/resources/sarif
+          java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" --format sarif \
+            --kev "$RUNNER_TEMP/fix-first-data/kev.json" --epss "$RUNNER_TEMP/fix-first-data/epss.csv.gz" \
+            --output "$RUNNER_TEMP/direct.sarif" trivy.sarif gitleaks.sarif grype.sarif
+          cmp "$REPORT" "$RUNNER_TEMP/direct.sarif"
+          echo "action report: $(jq '.runs[0].results | length' "$REPORT") results, same as the jar"
+
+      # The action's own script, run directly so its expected error does not show up as a red
+      # annotation on every run: a pattern that matches nothing must fail with a clear message.
+      - name: The action rejects a pattern that matches nothing
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_JAR: target/fix-first.jar
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+          SARIF: no-such-dir/*.sarif
+          FORMAT: text
+          OUTPUT: ""
+          ARGS: ""
+          SCRIPT: ${{ github.workspace }}/fix-first.sh
+        run: |
+          yq '.runs.steps[1].run' action.yml > "$RUNNER_TEMP/rank.sh"
+          if bash "$RUNNER_TEMP/rank.sh" > "$RUNNER_TEMP/no-match.txt" 2>&1; then
+            echo "::error::the action accepted a pattern that matches nothing"; exit 1
+          fi
+          sed 's/^::error:://' "$RUNNER_TEMP/no-match.txt"
+          grep -q "no file matches 'no-such-dir/\*.sarif'" "$RUNNER_TEMP/no-match.txt"
 
       # Same scans, ranked with today's real CISA KEV catalog and EPSS scores, downloaded by
       # the wrapper scripts. The report is shown on the run's summary page. A feed outage
@@ -169,6 +235,34 @@ jobs:
               if (-not $out.Contains($expected)) { throw "$shell output is missing: $expected" }
             }
           }
+
+      # The GitHub Action under Git Bash on Windows, with the jar just built and fixture data.
+      - name: Prepare fixture data for the action
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/fix-first-data"
+          cp src/test/resources/intel/kev.json "$RUNNER_TEMP/fix-first-data/kev.json"
+          gzip -c src/test/resources/intel/epss.csv > "$RUNNER_TEMP/fix-first-data/epss.csv.gz"
+          # Paths with spaces, in the input patterns and in the output.
+          mkdir -p "My Scans/sub dir" "report dir"
+          cp src/test/resources/sarif/trivy.sarif "My Scans/sub dir/trivy scan.sarif"
+
+      - name: Run the action
+        id: action
+        uses: ./
+        env:
+          FIX_FIRST_OFFLINE: "1"
+        with:
+          jar: target/fix-first.jar
+          format: text
+          output: report dir/fix first.txt
+          sarif: My Scans/**/*.sarif
+
+      - name: Check the action's report
+        shell: bash
+        run: |
+          cat "report dir/fix first.txt"
+          grep -q "1 known to be exploited (CISA KEV)" "report dir/fix first.txt"
 
       # The download path under Windows PowerShell 5.1. A feed outage must not fail the build.
       - name: Live download with Windows PowerShell 5.1

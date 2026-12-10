@@ -6,7 +6,7 @@
 
     <groupId>io.github.ronkatz72</groupId>
     <artifactId>fix-first</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>jar</packaging>
 
     <name>fix-first</name>

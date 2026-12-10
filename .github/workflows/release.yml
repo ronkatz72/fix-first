@@ -1,0 +1,103 @@
+name: Release
+
+# Builds a release from main and publishes it on the Releases page.
+#
+# To release version X.Y.Z:
+#   1. Set <version> in pom.xml and the "version" default in action.yml to X.Y.Z (one PR).
+#   2. After it is merged: Actions > Release > Run workflow, version X.Y.Z.
+#
+# The workflow checks both files, builds and tests, signs a build provenance attestation for
+# the jar, creates the tag vX.Y.Z on the commit it built, and publishes the release with the
+# jar and its SHA-256. Anyone can then check that the jar was built here, from that commit:
+#
+#   gh attestation verify fix-first-X.Y.Z.jar --repo ronkatz72/fix-first \
+#       --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, for example 0.1.0 (no leading v)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Only releases from main, so every release has been through a reviewed pull request.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write      # create the tag and the release
+      id-token: write      # sign the attestation (Sigstore, keyless)
+      attestations: write  # store the attestation in this repository
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The input is passed through an environment variable, never into the script text, so a
+      # crafted version string cannot run commands.
+      - name: Check the version
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must look like 1.2.3, got '$VERSION'"; exit 1
+          fi
+          pom=$(sed -n 's:^    <version>\(.*\)</version>$:\1:p' pom.xml | head -1)
+          if [[ "$pom" != "$VERSION" ]]; then
+            echo "::error::pom.xml has version '$pom'; set it to $VERSION first"; exit 1
+          fi
+          action=$(sed -n '/^  version:/,/^  [a-z]/s/^    default: "\(.*\)"$/\1/p' action.yml)
+          if [[ "$action" != "$VERSION" ]]; then
+            echo "::error::action.yml has default version '$action'; set it to $VERSION first"; exit 1
+          fi
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::tag v$VERSION already exists"; exit 1
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          # No dependency cache: a release is built from a clean download, so nothing left in
+          # a cache by an earlier run can end up in it.
+
+      - name: Build and test
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
+      - name: Prepare the files
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cp target/fix-first.jar "dist/fix-first-$VERSION.jar"
+          manifest=$(unzip -p "dist/fix-first-$VERSION.jar" META-INF/MANIFEST.MF | tr -d '\r')
+          grep -qx "Implementation-Version: $VERSION" <<<"$manifest"
+          cd dist
+          sha256sum "fix-first-$VERSION.jar" > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/fix-first-${{ inputs.version }}.jar
+
+      # The release notes are generated from the merged pull requests since the last release.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "fix-first $VERSION" \
+            --generate-notes \
+            "dist/fix-first-$VERSION.jar" dist/SHA256SUMS

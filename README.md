@@ -51,6 +51,7 @@ Active development. What works today:
 - [x] Detect the same issue reported by more than one tool ([how](#how-duplicates-are-merged))
 - [x] Reports as JSON for scripts and as SARIF for GitHub code scanning ([formats](#output-formats))
 - [ ] Markdown and HTML reports
+- [x] Releases with a signed build attestation, and a [GitHub Action](#github-action)
 - [x] End-to-end demo in CI against a deliberately vulnerable application ([below](#demo-on-real-scanner-output))
 - [ ] Read non-SARIF formats, starting with Sonatype Lifecycle (Nexus IQ) policy reports
 
@@ -72,6 +73,21 @@ cd fix-first
 Open a new PowerShell window after installing Java, so it is on the `PATH`. The last command
 ranks one of the sample scans in the repository with today's KEV and EPSS data; replace it
 with your own SARIF files. The sections below explain each step.
+
+### Downloading a release
+
+Each [release](https://github.com/ronkatz72/fix-first/releases) has the runnable jar and its
+SHA-256. To check that a jar was built by this repository's release workflow, from `main`,
+and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
+
+```bash
+gh attestation verify fix-first-0.1.0.jar --repo ronkatz72/fix-first \
+    --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+```
+
+The attestation is signed with Sigstore and records the commit and the workflow run that
+built the jar. With the jar downloaded, set `FIX_FIRST_JAR` to its path to use the wrapper
+scripts below without building.
 
 ### Building and running
 
@@ -185,6 +201,45 @@ Order within each level: known exploited (KEV) first, ransomware-related before 
 
 Text4Shell (CVE-2022-42889) has a higher CVSS score than Spring4Shell (CVE-2022-22965), but
 only Spring4Shell is known to be exploited, so it comes first.
+
+### GitHub Action
+
+In a workflow, after the scanners have written their SARIF files:
+
+```yaml
+- uses: ronkatz72/fix-first@<commit SHA> # v0.1.0
+  with:
+    sarif: |
+      semgrep.sarif
+      trivy.sarif
+      gitleaks.sarif
+- uses: github/codeql-action/upload-sarif@<commit SHA>
+  with:
+    sarif_file: fix-first.sarif
+    category: fix-first
+```
+
+The upload step needs `security-events: write`. The ranked findings then appear as code
+scanning alerts, with fix-first's priority as their severity
+([what GitHub shows](#sarif)). Pin the action to a full commit SHA, as for any action: a tag
+can be moved.
+
+The action downloads the release jar, runs `gh attestation verify` on it and stops if the
+jar was not built by this repository's release workflow from `main`. Then it downloads
+today's KEV and EPSS data and runs the jar. It needs Java 21, which GitHub-hosted runners
+have, and runs on Linux and Windows runners.
+
+| Input | Default | |
+|---|---|---|
+| `sarif` | (required) | Files or glob patterns (`**` included), one per line. Spaces inside a line are part of the path. Use `/` between folders, also on Windows. A pattern that matches nothing is an error. |
+| `format` | `sarif` | `text`, `json` or `sarif`. |
+| `output` | `fix-first.sarif` | Report file. Empty prints the report to the job log. |
+| `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
+| `version` | the action's release | Release to download. |
+| `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
+
+The output `report` is the report's path. Every input reaches the action's scripts through
+environment variables, never through the script text, so input values cannot run commands.
 
 ## Output formats
 
@@ -457,6 +512,15 @@ build third-party code:
   pinned by version only: Maven has no built-in way to pin each one by hash. Maven Central
   never lets a published version change, but a new malicious version could still arrive
   through a Dependabot pull request, so those are reviewed before merging.
+- Releases are built only from `main`, from a clean dependency download, by
+  [`release.yml`](.github/workflows/release.yml). Each jar has a signed build provenance
+  attestation (see [Downloading a release](#downloading-a-release)), which the GitHub Action
+  checks before running it.
+- Network access, for a security review: the jar itself connects to nothing. The wrapper
+  scripts download two files, the KEV catalog from `www.cisa.gov` and the EPSS scores from
+  `epss.empiricalsecurity.com`, and both can point at an internal mirror. The GitHub Action
+  also downloads the release jar from `github.com` and checks its attestation with the
+  GitHub API. Scanner output never leaves the machine.
 - The repository uses SHA-1 object ids. GitHub's SHA-256 repositories are still in preview;
   Git's hardened SHA-1 detects known collision attacks such as SHAttered.
 
