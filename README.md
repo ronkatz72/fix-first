@@ -82,7 +82,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```bash
-gh attestation verify fix-first-0.1.0.jar --repo ronkatz72/fix-first \
+gh attestation verify fix-first-0.2.0.jar --repo ronkatz72/fix-first \
     --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
@@ -230,7 +230,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.1.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.2.0
   with:
     sarif: |
       semgrep.sarif

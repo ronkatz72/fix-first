@@ -7,7 +7,7 @@ branding:
 
 # Usage, after the scanners have written their SARIF files:
 #
-#   - uses: ronkatz72/fix-first@<commit SHA> # v0.1.0
+#   - uses: ronkatz72/fix-first@<commit SHA> # v0.2.0
 #     with:
 #       sarif: |
 #         semgrep.sarif
@@ -41,7 +41,7 @@ inputs:
     default: ""
   version:
     description: fix-first version to download. The default is the release this action belongs to.
-    default: "0.1.0"
+    default: "0.2.0"
   jar:
     description: >
       Path to a fix-first jar to run instead of downloading the release, for example one your
