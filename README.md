@@ -281,7 +281,8 @@ data:
 | Grype | the same dependencies again, with Anchore's database | a third report of many of them |
 | Gitleaks | committed secrets | private keys, JWTs and API keys used in the lessons |
 
-It runs weekly and on demand, and each run's summary page shows the full report; the SARIF
+Each scanner runs in its own job, in parallel. The workflow runs weekly and on demand, and
+each run's summary page shows the full report; the SARIF
 files are attached to the run. The start of the report from 10 December 2026:
 
 ```text

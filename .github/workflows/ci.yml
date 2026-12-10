@@ -75,7 +75,7 @@ jobs:
           cmp "$RUNNER_TEMP/report.sarif" "$RUNNER_TEMP/again.sarif"
 
       - name: Lint the bash wrapper
-        run: shellcheck fix-first.sh
+        run: shellcheck fix-first.sh .github/scripts/fetch-verified.sh
 
       # Both wrapper scripts with fixed data: offline mode and a pre-filled cache, so the
       # result does not depend on the live feeds.
