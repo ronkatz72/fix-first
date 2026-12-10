@@ -19,15 +19,19 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Command line entry point.
@@ -70,6 +74,8 @@ public final class FixFirst {
                                      output. An existing file is replaced. fix-first
                                      reports in the input (an earlier run's file
                                      matched by *.sarif) are skipped.
+              --keep-previous        Before replacing FILE, rename it to
+                                     FILE.<date and time it was written>.
 
             Other options:
               --include-suppressed   Also list findings the scanner marked as
@@ -97,6 +103,7 @@ public final class FixFirst {
         boolean optionsEnded = false;
         boolean help = false;
         boolean includeSuppressed = false;
+        boolean keepPrevious = false;
         String usageError = null;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -108,6 +115,8 @@ public final class FixFirst {
                 help = true;
             } else if ("--include-suppressed".equals(arg)) {
                 includeSuppressed = true;
+            } else if ("--keep-previous".equals(arg)) {
+                keepPrevious = true;
             } else {
                 String name = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
                 if (!VALUE_OPTIONS.contains(name)) {
@@ -152,6 +161,9 @@ public final class FixFirst {
             if (format == null) {
                 usageError = "--format must be text, json or sarif, was: " + values.get("--format");
             }
+        }
+        if (usageError == null && keepPrevious && !values.containsKey("--output")) {
+            usageError = "--keep-previous needs --output";
         }
         if (usageError == null && files.isEmpty()) {
             usageError = "no input files";
@@ -230,6 +242,16 @@ public final class FixFirst {
             return EXIT_OK;
         }
         String target = values.get("--output");
+        if (keepPrevious) {
+            try {
+                // On standard error, like the warnings: standard output stays the report's alone.
+                keepPrevious(Path.of(target)).ifPresent(kept ->
+                        err.println("note: kept the previous report as " + TextReport.clean(kept.toString())));
+            } catch (IOException | InvalidPathException e) {
+                error(err, "cannot keep the previous " + target + ": " + e.getMessage());
+                return EXIT_OUTPUT_ERROR;
+            }
+        }
         try (OutputStream file = new BufferedOutputStream(Files.newOutputStream(Path.of(target)))) {
             format.write(ranked, context, file);
         } catch (FileSystemException e) {
@@ -245,6 +267,33 @@ public final class FixFirst {
             return EXIT_OUTPUT_ERROR;
         }
         return EXIT_OK;
+    }
+
+    private static final DateTimeFormatter KEPT_SUFFIX =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss").withZone(ZoneId.systemDefault());
+
+    /**
+     * Renames an existing report to "report.sarif.2026-12-10T12-31-05", the local time it was
+     * last written. The date goes after the extension, so a later "*.sarif" does not match
+     * the kept copies. A copy kept within the same second gets "-2", "-3" and so on.
+     *
+     * @return the name it was kept under, or empty when there was no file to keep
+     */
+    static Optional<Path> keepPrevious(Path report) throws IOException {
+        if (!Files.isRegularFile(report)) {
+            return Optional.empty();
+        }
+        String stamp = KEPT_SUFFIX.format(Files.getLastModifiedTime(report).toInstant());
+        String name = report.getFileName() + "." + stamp;
+        for (int n = 2; ; n++) {
+            Path kept = report.resolveSibling(name);
+            try {
+                // Not REPLACE_EXISTING: an earlier copy is never overwritten.
+                return Optional.of(Files.move(report, kept));
+            } catch (FileAlreadyExistsException e) {
+                name = report.getFileName() + "." + stamp + "-" + n;
+            }
+        }
     }
 
     /** True when OUTPUT is given and names the same existing file as INPUT. */

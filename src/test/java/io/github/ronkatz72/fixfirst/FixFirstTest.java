@@ -11,6 +11,9 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -225,6 +228,60 @@ class FixFirstTest {
         assertTrue(err.toString(StandardCharsets.UTF_8)
                 .startsWith("error: --output must not be one of the scanner files"));
         assertEquals(before, Files.readString(scan, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void keepPreviousRenamesTheOldReportBeforeWritingTheNewOne(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Files.writeString(report, "old report");
+        FileTime written = FileTime.from(java.time.Instant.parse("2026-12-09T08:30:15Z"));
+        Files.setLastModifiedTime(report, written);
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", report.toString(), "--keep-previous",
+                fixture("trivy.sarif")));
+
+        String stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss")
+                .withZone(ZoneId.systemDefault()).format(written.toInstant());
+        Path kept = dir.resolve("fix-first.sarif." + stamp);
+        assertEquals("old report", Files.readString(kept));
+        assertTrue(Files.readString(report).contains("\"fix-first\""), "the new report is in place");
+        assertEquals("note: kept the previous report as " + kept + System.lineSeparator(),
+                err.toString(StandardCharsets.UTF_8));
+        assertEquals(0, out.size());
+    }
+
+    @Test
+    void keepPreviousNeverOverwritesAnEarlierCopy(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("r.json");
+        FileTime written = FileTime.from(java.time.Instant.parse("2026-12-09T08:30:15Z"));
+        Files.writeString(report, "first");
+        Files.setLastModifiedTime(report, written);
+        Path first = FixFirst.keepPrevious(report).orElseThrow();
+        Files.writeString(report, "second");
+        Files.setLastModifiedTime(report, written);
+        Path second = FixFirst.keepPrevious(report).orElseThrow();
+
+        assertEquals(first.getFileName() + "-2", second.getFileName().toString());
+        assertEquals("first", Files.readString(first));
+        assertEquals("second", Files.readString(second));
+        assertFalse(Files.exists(report));
+    }
+
+    @Test
+    void keepPreviousWithoutAnOldReportJustWrites(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("r.txt");
+        assertEquals(FixFirst.EXIT_OK, run("--output", report.toString(), "--keep-previous", fixture("trivy.sarif")));
+        assertTrue(Files.exists(report));
+        try (var listing = Files.list(dir)) {
+            assertEquals(1, listing.count());
+        }
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void keepPreviousNeedsOutput() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--keep-previous", fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: --keep-previous needs --output"));
     }
 
     @Test
