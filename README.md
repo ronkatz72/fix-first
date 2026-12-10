@@ -95,15 +95,28 @@ in `pom.xml` instead of the build time, so building a release's tag gives the sa
 can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
-git clone https://github.com/ronkatz72/fix-first.git && cd fix-first
+git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
 git checkout v0.2.0
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
+```powershell
+git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
+git checkout v0.2.0
+.\mvnw.cmd package -DskipTests
+Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
+```
 
 Use Java 21, as the release does (Eclipse Temurin); another compiler version can produce
-different class files. CI builds every commit twice and checks that the jars are identical.
-Version 0.1.0 was built before this and cannot be reproduced byte for byte.
+different class files. `-c core.autocrlf=false` matters on Windows, where Git otherwise
+converts text files to CRLF: `pom.xml` and the OWASP data file are copied into the jar, so
+their line endings change its bytes. From version 0.3.0, `.gitattributes` keeps those files
+at LF and the option is not needed.
+
+CI builds every commit twice and checks that the jars are identical, and the
+[Action check](.github/workflows/action-check.yml) workflow rebuilds the current release from
+its tag every week, on Linux and on Windows, and compares it with SHA256SUMS. Version 0.1.0
+was built before all this and cannot be reproduced byte for byte.
 
 ### Building and running
 
