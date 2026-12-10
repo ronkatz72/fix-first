@@ -91,6 +91,28 @@ class FixFirstTest {
     }
 
     @Test
+    void oneBadFileAmongGoodOnesStopsTheRunWithoutAPartialReport() throws Exception {
+        assertEquals(FixFirst.EXIT_INPUT_ERROR,
+                run(fixture("semgrep.sarif"), fixture("broken.sarif"), fixture("trivy.sarif")));
+        assertEquals(0, out.size(), "no report from the files that could be read");
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("broken.sarif is not valid JSON"));
+    }
+
+    @Test
+    void aFailedRunLeavesThePreviousReportInPlace(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Files.writeString(report, "previous report");
+
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run("--format", "sarif", "--output", report.toString(),
+                "--keep-previous", fixture("semgrep.sarif"), fixture("broken.sarif")));
+
+        assertEquals("previous report", Files.readString(report));
+        try (var listing = Files.list(dir)) {
+            assertEquals(1, listing.count(), "nothing kept or written");
+        }
+    }
+
+    @Test
     void combinesFindingsFromSeveralScanners() throws Exception {
         assertEquals(FixFirst.EXIT_OK, run(fixture("semgrep.sarif"), fixture("trivy.sarif")));
 

@@ -108,17 +108,42 @@ public final class SarifParser {
             throw new SarifParseException("Cannot read " + sourceName + ": " + e.getMessage(), e);
         }
 
-        if (root == null || !root.isObject()) {
+        if (root == null || root.isMissingNode()) {
+            throw new SarifParseException(sourceName + " is empty");
+        }
+        if (!root.isObject()) {
             throw new SarifParseException(sourceName + " is not a SARIF document (expected a JSON object)");
+        }
+        if (root.path("format").asText("").startsWith("fix-first/")) {
+            throw new SarifParseException(sourceName + " is a fix-first JSON report, not scanner output in SARIF");
         }
         JsonNode runs = root.get("runs");
         if (runs == null || !runs.isArray()) {
             throw new SarifParseException(sourceName + " is not a SARIF document (missing \"runs\" array)");
         }
 
+        // Fail rather than skip what cannot be read: a run or result dropped without a word
+        // would make the report look cleaner than the scan was.
         List<Finding> findings = new ArrayList<>();
         List<String> tools = new ArrayList<>();
-        for (JsonNode run : runs) {
+        for (int i = 0; i < runs.size(); i++) {
+            JsonNode run = runs.get(i);
+            String where = sourceName + ", run " + (i + 1);
+            if (!run.isObject()) {
+                throw new SarifParseException(where + " is not a JSON object");
+            }
+            JsonNode results = run.get("results");
+            // Absent or null is valid SARIF: the tool did not run, or did not report results.
+            if (results != null && !results.isNull()) {
+                if (!results.isArray()) {
+                    throw new SarifParseException(where + ": \"results\" is not an array");
+                }
+                for (int j = 0; j < results.size(); j++) {
+                    if (!results.get(j).isObject()) {
+                        throw new SarifParseException(where + ", result " + (j + 1) + " is not a JSON object");
+                    }
+                }
+            }
             tools.add(parseRun(run, findings));
         }
         return new Parsed(findings, tools);
