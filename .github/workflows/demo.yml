@@ -97,6 +97,8 @@ jobs:
 
       # Each scanner runs from the WebGoat directory and scans ".", so all three report paths
       # relative to the WebGoat repository root.
+      # Semgrep (SAST): reads the source code for unsafe patterns, such as user input reaching
+      # a SQL query, an XML parser or a file path.
       - name: Semgrep (code)
         working-directory: webgoat
         run: |
@@ -108,6 +110,9 @@ jobs:
             "$SEMGREP_IMAGE" \
             semgrep scan --config p/java --metrics off --sarif --output /out/semgrep.sarif .
 
+      # Trivy (SCA): lists the third-party libraries the application depends on and looks up
+      # known vulnerabilities (CVEs) in each version.
+      #
       # Trivy reads WebGoat's POM and needs the POMs it inherits from (Spring Boot's parent and
       # BOMs) to know the dependency versions. Fetching them straight from Maven Central on every
       # run gets the runner's IP rate-limited (HTTP 429), so our own pinned Maven downloads them
@@ -127,6 +132,7 @@ jobs:
           trivy fs --scanners vuln --skip-version-check \
             --format sarif --output "$RUNNER_TEMP/sarif/trivy.sarif" .
 
+      # Gitleaks (secret scanning): finds passwords, keys and tokens committed into the code.
       # --redact keeps the secrets themselves out of the report and the uploaded artifact.
       - name: Gitleaks (secrets)
         working-directory: webgoat
