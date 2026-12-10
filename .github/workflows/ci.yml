@@ -263,7 +263,7 @@ jobs:
           output: report dir/fix first.sarif
           sarif: |
             My Scans/trivy scan.sarif
-            My Scans/**/g*.sarif
+            My Scans/sub dir/g*.sarif
 
       - name: Check the action's report
         env:
@@ -276,6 +276,26 @@ jobs:
             --output "$RUNNER_TEMP/direct.sarif" trivy.sarif gitleaks.sarif grype.sarif
           cmp "$GITHUB_WORKSPACE/$REPORT" "$RUNNER_TEMP/direct.sarif"
           echo "The action's report on macOS is identical to running the jar."
+
+      # bash 3.2 has no **: the action must say so clearly rather than fail on shopt. Run its
+      # script directly, so the expected error is not a red annotation on every run.
+      - name: The action explains that ** needs bash 4
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_JAR: target/fix-first.jar
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+          SARIF: My Scans/**/g*.sarif
+          FORMAT: text
+          OUTPUT: ""
+          ARGS: ""
+          SCRIPT: ${{ github.workspace }}/fix-first.sh
+        run: |
+          yq '.runs.steps[1].run' action.yml > "$RUNNER_TEMP/rank.sh"
+          if bash "$RUNNER_TEMP/rank.sh" > "$RUNNER_TEMP/globstar.txt" 2>&1; then
+            echo "::error::the action accepted ** on bash $BASH_VERSION"; exit 1
+          fi
+          sed 's/^::error:://' "$RUNNER_TEMP/globstar.txt"
+          grep -q "needs bash 4 or later" "$RUNNER_TEMP/globstar.txt"
 
   # Windows: build with mvnw.cmd and run the PowerShell wrapper under both Windows
   # PowerShell 5.1 (what a stock Windows machine has) and PowerShell 7.

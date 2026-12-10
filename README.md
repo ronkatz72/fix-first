@@ -269,11 +269,11 @@ can be moved.
 The action downloads the release jar, runs `gh attestation verify` on it and stops if the
 jar was not built by this repository's release workflow from `main`. Then it downloads
 today's KEV and EPSS data and runs the jar. It needs Java 21, which GitHub-hosted runners
-have, and runs on Linux and Windows runners.
+have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 
 | Input | Default | |
 |---|---|---|
-| `sarif` | (required) | Files or glob patterns (`**` included), one per line. Spaces inside a line are part of the path. Use `/` between folders, also on Windows. A pattern that matches nothing is an error. |
+| `sarif` | (required) | Files or glob patterns, one per line. Spaces inside a line are part of the path. Use `/` between folders, also on Windows. `**` (any depth) needs bash 4, so it works on Linux and Windows runners but not on macOS, which ships bash 3.2; there, list the files or use single-level wildcards. A pattern that matches nothing is an error. |
 | `format` | `sarif` | `text`, `json` or `sarif`. |
 | `output` | `fix-first.sarif` | Report file. Empty prints the report to the job log. |
 | `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |

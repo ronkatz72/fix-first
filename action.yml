@@ -24,9 +24,9 @@ branding:
 inputs:
   sarif:
     description: >
-      Scanner SARIF files to rank: paths or glob patterns (** included), one per line. Spaces
-      inside a line are part of the path. Use / between folders, also on Windows. Patterns that
-      match nothing are an error.
+      Scanner SARIF files to rank: paths or glob patterns, one per line. Spaces inside a line
+      are part of the path. Use / between folders, also on Windows. ** (any depth) needs bash 4,
+      so not on macOS runners. Patterns that match nothing are an error.
     required: true
   format:
     description: Report format, text, json or sarif.
@@ -106,7 +106,11 @@ runs:
         SCRIPT: ${{ github.action_path }}/fix-first.sh
       run: |
         set -euo pipefail
-        shopt -s globstar nullglob
+        shopt -s nullglob
+        # ** needs bash 4. macOS ships bash 3.2, so there a pattern with ** is an error (below);
+        # plain wildcards and file names work everywhere.
+        globstar=0
+        shopt -s globstar 2>/dev/null && globstar=1
 
         # GitHub-hosted runners have Java 21 installed but may default to an older one. Its
         # variable is JAVA_HOME_21_X64, JAVA_HOME_21_ARM64 or JAVA_HOME_21_arm64, by runner.
@@ -131,6 +135,10 @@ runs:
           pattern="${pattern#"${pattern%%[![:space:]]*}"}"
           pattern="${pattern%"${pattern##*[![:space:]]}"}"
           [[ -n "$pattern" ]] || continue
+          if [[ "$pattern" == *'**'* && "$globstar" == 0 ]]; then
+            echo "::error::'$pattern' uses **, which needs bash 4 or later; this runner has bash $BASH_VERSION (macOS ships 3.2). List the files or use single-level wildcards such as scans/*.sarif."
+            exit 1
+          fi
           # Glob expansion is wanted here, word splitting is not: IFS is empty, so a path
           # with spaces stays one path. A pattern without wildcards stays as written.
           IFS=''
