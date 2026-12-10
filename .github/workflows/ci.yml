@@ -270,6 +270,11 @@ jobs:
           REPORT: ${{ steps.action.outputs.report }}
         run: |
           set -euo pipefail
+          # The output was given relative, as users often do: the action reports it as given,
+          # and the file is under the workspace, where the action's steps run. (The Linux job
+          # covers an absolute output path.)
+          [[ "$REPORT" == "report dir/fix first.sarif" ]] || { echo "::error::report output is '$REPORT'"; exit 1; }
+          [[ -f "$GITHUB_WORKSPACE/$REPORT" ]] || { echo "::error::no report at $GITHUB_WORKSPACE/$REPORT"; exit 1; }
           cd src/test/resources/sarif
           java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" --format sarif \
             --kev "$RUNNER_TEMP/fix-first-data/kev.json" --epss "$RUNNER_TEMP/fix-first-data/epss.csv.gz" \
