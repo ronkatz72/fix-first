@@ -66,8 +66,15 @@ jobs:
             pom.xml
             webgoat/pom.xml
 
+      # Maven Central sometimes rate-limits shared runner IPs (HTTP 429) for a few minutes.
+      # The Maven steps below retry twice, waiting longer each time.
       - name: Build fix-first
-        run: ./mvnw --batch-mode --no-transfer-progress package -DskipTests
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw --batch-mode --no-transfer-progress package -DskipTests && exit 0
+            [ "$attempt" -lt 3 ] && { echo "::warning::Maven failed, retrying in $((attempt * 60))s"; sleep $((attempt * 60)); }
+          done
+          exit 1
 
       - name: Install Trivy and Gitleaks
         run: |
@@ -107,7 +114,12 @@ jobs:
       # once into the cached local repository, where Trivy finds them. This only downloads files:
       # WebGoat's POM declares no build extensions, so none of its code runs.
       - name: Fetch WebGoat's dependency POMs into the Maven cache
-        run: ./mvnw --batch-mode --no-transfer-progress --file webgoat/pom.xml dependency:resolve
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw --batch-mode --no-transfer-progress --file webgoat/pom.xml dependency:resolve && exit 0
+            [ "$attempt" -lt 3 ] && { echo "::warning::Maven failed, retrying in $((attempt * 60))s"; sleep $((attempt * 60)); }
+          done
+          exit 1
 
       - name: Trivy (dependencies)
         working-directory: webgoat
