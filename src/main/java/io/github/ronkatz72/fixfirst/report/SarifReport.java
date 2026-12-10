@@ -82,18 +82,23 @@ public final class SarifReport implements ReportFormat {
         for (RankedFinding r : shown) {
             priorities.computeIfAbsent(r.finding().ruleId(), k -> new LinkedHashSet<>()).add(r.priority());
         }
+        // Every result of each rule: two scanners can use the same rule id (a CVE, say), and the
+        // rule's tags must cover all its results, not just the first one's.
+        Map<String, List<RankedFinding>> byRule = new LinkedHashMap<>();
+        for (RankedFinding r : shown) {
+            String ruleId = ruleId(r, priorities.get(r.finding().ruleId()).size() > 1);
+            byRule.computeIfAbsent(ruleId, k -> new ArrayList<>()).add(r);
+        }
         Map<String, Integer> ruleIndex = new LinkedHashMap<>();
         ArrayNode rules = NODES.arrayNode();
+        byRule.forEach((ruleId, members) -> {
+            ruleIndex.put(ruleId, rules.size());
+            rules.add(rule(ruleId, members));
+        });
         ArrayNode results = NODES.arrayNode();
         for (RankedFinding r : shown) {
             String ruleId = ruleId(r, priorities.get(r.finding().ruleId()).size() > 1);
-            Integer index = ruleIndex.get(ruleId);
-            if (index == null) {
-                index = rules.size();
-                ruleIndex.put(ruleId, index);
-                rules.add(rule(ruleId, r));
-            }
-            results.add(result(r, ruleId, index));
+            results.add(result(r, ruleId, ruleIndex.get(ruleId)));
         }
 
         ObjectNode root = NODES.objectNode();
@@ -122,7 +127,12 @@ public final class SarifReport implements ReportFormat {
         return split ? id + "/" + JsonReport.name(r.priority()) : id;
     }
 
-    private static ObjectNode rule(String id, RankedFinding r) {
+    /**
+     * @param members the results that use this rule, in report order; the first gives the
+     *                description, help and severity, and the tags cover all of them
+     */
+    private static ObjectNode rule(String id, List<RankedFinding> members) {
+        RankedFinding r = members.get(0);
         Finding f = r.finding();
         ObjectNode rule = NODES.objectNode();
         rule.put("id", id);
@@ -133,11 +143,17 @@ public final class SarifReport implements ReportFormat {
         securitySeverity(r).ifPresent(s -> properties.put("security-severity", s));
         ArrayNode tags = properties.putArray("tags");
         tags.add("security");
-        for (String cwe : new TreeSet<>(f.cwes())) {
+        Set<String> cwes = new TreeSet<>();
+        Set<OwaspTop10.Category> categories = new TreeSet<>();
+        for (RankedFinding m : members) {
+            cwes.addAll(m.finding().cwes());
+            categories.addAll(OwaspTop10.of(m));
+        }
+        for (String cwe : cwes) {
             // GitHub shows CWEs written this way, as CodeQL writes them.
             tags.add("external/cwe/cwe-" + cwe.substring(cwe.indexOf('-') + 1));
         }
-        for (OwaspTop10.Category c : OwaspTop10.of(r)) {
+        for (OwaspTop10.Category c : categories) {
             // Filterable in code scanning as tag:owasp/A05:2025.
             tags.add("owasp/" + c.code());
         }

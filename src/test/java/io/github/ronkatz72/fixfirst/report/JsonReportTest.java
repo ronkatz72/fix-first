@@ -145,4 +145,24 @@ class JsonReportTest {
         assertEquals(0, counts.get("A01:2025").asInt());
         assertEquals(0, counts.get("none").asInt());
     }
+
+    @Test
+    void aFindingWithoutACategoryHasAnEmptyListAndCountsAsNone() throws Exception {
+        Finding f = new Finding("Checkov", "CKV_AWS_20", Severity.HIGH, null, "public bucket",
+                new Location("main.tf", 1), Set.of(), Set.of(), false);
+        JsonNode root = json(new JsonReport(),
+                List.of(new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of())), WITH_INTEL);
+
+        JsonNode list = root.get("findings").get(0).get("owaspTop10");
+        assertTrue(list.isArray());
+        assertEquals(0, list.size());
+        JsonNode counts = root.get("summary").get("owaspTop10");
+        assertEquals(11, counts.size());
+        assertEquals(1, counts.get("none").asInt());
+        counts.fieldNames().forEachRemaining(k -> {
+            if (!k.equals("none")) {
+                assertEquals(0, counts.get(k).asInt(), k);
+            }
+        });
+    }
 }

@@ -123,4 +123,41 @@ class OwaspTop10Test {
         assertEquals(Map.of("A01", 40, "A02", 16, "A03", 6, "A04", 32, "A05", 37,
                 "A06", 39, "A07", 36, "A08", 14, "A09", 5, "A10", 24), perCategory);
     }
+
+    @Test
+    void aSecretWhoseScannerAlsoGivesCwe798IsA07Once() {
+        Finding secret = new Finding("gitleaks", "aws-access-token", Severity.CRITICAL, null, "secret",
+                new Location("app.properties", 12), Set.of("CWE-798"), Set.of(), false);
+        assertEquals(List.of("A07:2025"), ids(OwaspTop10.of(secret)));
+    }
+
+    @Test
+    void aDependencyWhoseCwesAreAlsoInA03IsA03Once() {
+        Finding dependency = new Finding("Trivy", "CVE-2021-44228", Severity.CRITICAL, 10.0,
+                "Package: org.apache.logging.log4j:log4j-core\nInstalled Version: 2.14.1",
+                new Location("pom.xml", 1), Set.of("CWE-1395", "CWE-1104"), Set.of("CVE-2021-44228"), false);
+        assertEquals(List.of("A03:2025"), ids(OwaspTop10.of(dependency)));
+    }
+
+    @Test
+    void mergedReportsInTheSameCategoryGiveItOnce() {
+        RankedFinding merged = new RankedFinding(code("CWE-89"), Severity.HIGH, null, null, null, null,
+                List.of(), List.of(code("CWE-79"), code("CWE-89")));
+        assertEquals(List.of("A05:2025"), ids(OwaspTop10.of(merged)));
+    }
+
+    /** A merged report adds A03 by being a dependency, even if the shown report is not one. */
+    @Test
+    void aMergedDependencyReportAddsA03() {
+        Finding withoutPackage = new Finding("grype", "CVE-2021-44228", Severity.CRITICAL, 10.0,
+                "no package in this message", new Location("pom.xml", 1), Set.of("CWE-502"),
+                Set.of("CVE-2021-44228"), false);
+        Finding withPackage = new Finding("Trivy", "CVE-2021-44228", Severity.CRITICAL, 10.0,
+                "Package: org.apache.logging.log4j:log4j-core\nInstalled Version: 2.14.1",
+                new Location("pom.xml", 1), Set.of(), Set.of("CVE-2021-44228"), false);
+        RankedFinding merged = new RankedFinding(withoutPackage, Severity.CRITICAL, null, null, null, null,
+                List.of(), List.of(withPackage));
+        assertEquals(List.of("A08:2025"), ids(OwaspTop10.of(withoutPackage)));
+        assertEquals(List.of("A03:2025", "A08:2025"), ids(OwaspTop10.of(merged)));
+    }
 }

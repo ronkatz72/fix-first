@@ -197,4 +197,50 @@ class SarifReportTest {
         assertEquals("Package: log4j-core\n\nfix-first: critical. In CISA KEV since 2021-12-10,"
                 + " used in ransomware campaigns. Found by Trivy.", SarifReport.message(r));
     }
+
+    @Test
+    void aRuleWithoutACategoryHasNoOwaspTag() throws Exception {
+        Finding f = new Finding("Checkov", "CKV_AWS_20", Severity.HIGH, null, "public bucket",
+                new Location("main.tf", 1), Set.of(), Set.of(), false);
+        JsonNode run = run(List.of(new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of())), false);
+        assertEquals("[\"security\"]", run.get("tool").get("driver").get("rules").get(0)
+                .get("properties").get("tags").toString());
+        assertEquals("[]", run.get("results").get(0).get("properties").get("owaspTop10").toString());
+    }
+
+    @Test
+    void splitRulesEachCarryTheirOwaspTag() throws Exception {
+        JsonNode rules = run(List.of(code("sqli", Severity.HIGH, false), code("sqli", Severity.MEDIUM, false)), false)
+                .get("tool").get("driver").get("rules");
+        assertEquals(2, rules.size());
+        for (JsonNode rule : rules) {
+            assertEquals("[\"security\",\"external/cwe/cwe-89\",\"owasp/A05:2025\"]",
+                    rule.get("properties").get("tags").toString(), rule.get("id").asText());
+        }
+    }
+
+    /**
+     * Two scanners report the same CVE for different versions, so the reports are not merged but
+     * share the rule id. The rule's tags cover both results, whichever comes first.
+     */
+    @Test
+    void aRuleSharedByTwoScannersIsTaggedForAllItsResults() throws Exception {
+        String cve = "CVE-2023-34062";
+        Finding trivy = new Finding("Trivy", cve, Severity.MEDIUM, 5.3,
+                "Package: io.projectreactor.netty:reactor-netty-http\nInstalled Version: 1.1.12",
+                new Location("pom.xml", 1), Set.of(), Set.of(cve), false);
+        Finding osv = new Finding("osv-scanner", cve, Severity.MEDIUM, 5.3,
+                "Package 'io.projectreactor.netty:reactor-netty-http@1.1.11' is vulnerable",
+                new Location("pom.xml", 0), Set.of("CWE-22"), Set.of(cve), false);
+        RankedFinding t = new RankedFinding(trivy, Severity.MEDIUM, null, null, null, null, List.of());
+        RankedFinding o = new RankedFinding(osv, Severity.MEDIUM, null, null, null, null, List.of());
+        String expected = "[\"security\",\"external/cwe/cwe-22\",\"owasp/A01:2025\",\"owasp/A03:2025\"]";
+        for (List<RankedFinding> order : List.of(List.of(t, o), List.of(o, t))) {
+            JsonNode run = run(order, false);
+            JsonNode rules = run.get("tool").get("driver").get("rules");
+            assertEquals(1, rules.size());
+            assertEquals(expected, rules.get(0).get("properties").get("tags").toString());
+            assertEquals(0, run.get("results").get(1).get("ruleIndex").asInt());
+        }
+    }
 }
