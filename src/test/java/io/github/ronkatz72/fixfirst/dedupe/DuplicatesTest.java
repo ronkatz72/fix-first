@@ -99,6 +99,22 @@ class DuplicatesTest {
     }
 
     @Test
+    void prefersTheDeclaredLineOverGrypesPlaceholderLine() {
+        // Grype writes line 1 for every dependency; Trivy the line that declares it.
+        Finding grype = new Finding("grype", CVE + "-xstream", Severity.CRITICAL, 9.8,
+                "A critical vulnerability in java-archive package: xstream, version 1.4.5 was found at: /pom.xml",
+                new Location("/pom.xml", 1), Set.of(), Set.of(CVE), false);
+        List<RankedFinding> merged = merge(grype,
+                trivy("com.thoughtworks.xstream:xstream", "1.4.5", "pom.xml", 333, 9.8),
+                osv("com.thoughtworks.xstream:xstream", "1.4.5", "/w/pom.xml", 9.8));
+
+        assertEquals(1, merged.size());
+        assertEquals("Trivy", merged.get(0).finding().tool());
+        assertEquals(new Location("pom.xml", 333), merged.get(0).finding().location());
+        assertEquals(3, merged.get(0).tools().size());
+    }
+
+    @Test
     void mergesCheckmarxOneSca() {
         String cve = "CVE-2022-22965";
         Finding checkmarx = new Finding("Checkmarx One", cve + " (sca)", Severity.CRITICAL, 9.0,

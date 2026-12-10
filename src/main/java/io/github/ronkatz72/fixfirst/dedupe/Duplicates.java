@@ -204,28 +204,39 @@ public final class Duplicates {
             if (others.isEmpty()) {
                 return first;
             }
-            Finding shown = first.finding();
-            List<Finding> rest = new ArrayList<>(others);
-            // Show the most precise location: some tools give no line for a dependency. When a
-            // report with a line ties with the first one (same severity and score), show that
-            // report instead; otherwise keep the first one and borrow the line.
+            // Show the most precise location. For a dependency some tools give no line (0) or
+            // always line 1, and others the line where the dependency is declared. Among the
+            // reports that tie with the first one (same severity and score), show the one with
+            // the highest line, with its own message. If none of them has a line, keep the first
+            // one and borrow the highest line from the other reports.
+            Finding firstFinding = first.finding();
+            Finding shown = firstFinding;
+            for (Finding o : others) {
+                if (o.severity() == firstFinding.severity()
+                        && Objects.equals(o.securitySeverity(), firstFinding.securitySeverity())
+                        && o.location().startLine() > shown.location().startLine()) {
+                    shown = o;
+                }
+            }
+            List<Finding> rest = new ArrayList<>();
+            if (shown != firstFinding) {
+                rest.add(firstFinding);
+            }
+            for (Finding o : others) {
+                if (o != shown) {
+                    rest.add(o);
+                }
+            }
             if (shown.location().startLine() == 0) {
+                Location best = shown.location();
                 for (Finding o : others) {
-                    if (o.location().startLine() == 0) {
-                        continue;
+                    if (o.location().startLine() > best.startLine()) {
+                        best = o.location();
                     }
-                    if (o.severity() == shown.severity()
-                            && Objects.equals(o.securitySeverity(), shown.securitySeverity())) {
-                        rest.remove(o);
-                        rest.add(0, shown);
-                        shown = o;
-                    } else {
-                        Location line = o.location();
-                        shown = new Finding(shown.tool(), shown.ruleId(), shown.severity(),
-                                shown.securitySeverity(), shown.message(), line, shown.cwes(), shown.cves(),
-                                shown.suppressed());
-                    }
-                    break;
+                }
+                if (best != shown.location()) {
+                    shown = new Finding(shown.tool(), shown.ruleId(), shown.severity(), shown.securitySeverity(),
+                            shown.message(), best, shown.cwes(), shown.cves(), shown.suppressed());
                 }
             }
             return new RankedFinding(shown, first.priority(), first.kev(), first.epssCve(), first.epss(),

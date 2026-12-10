@@ -185,7 +185,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 ## Demo on real scanner output
 
 The [Demo workflow](https://github.com/ronkatz72/fix-first/actions/workflows/demo.yml) runs
-four real scanners on a pinned commit of [OWASP WebGoat](https://github.com/WebGoat/WebGoat),
+five real scanners on a pinned commit of [OWASP WebGoat](https://github.com/WebGoat/WebGoat),
 a deliberately vulnerable Java application, and ranks their output with today's KEV and EPSS
 data:
 
@@ -193,7 +193,8 @@ data:
 |---|---|---|
 | Semgrep (`p/java` rules) | the code | SQL injection, XXE, path traversal, open redirect, ... |
 | Trivy | the dependencies in `pom.xml` | known CVEs, most of them in an old XStream kept for a lesson |
-| OSV-Scanner | the same dependencies, with Google's OSV.dev database | mostly the same CVEs as Trivy, on purpose, to show two tools reporting the same issue |
+| OSV-Scanner | the same dependencies, with Google's OSV.dev database | the same CVEs as Trivy, on purpose, to show tools reporting the same issue |
+| Grype | the same dependencies again, with Anchore's database | a third report of many of them |
 | Gitleaks | committed secrets | private keys, JWTs and API keys used in the lessons |
 
 It runs weekly and on demand, and each run's summary page shows the full report; the SARIF
@@ -201,27 +202,27 @@ files are attached to the run. The start of the report from 10 December 2026:
 
 ```text
 98 findings: 14 critical, 75 high, 9 medium, 0 low, 0 info
-55 duplicate reports merged: the same issue reported by more than one tool is listed once
+91 duplicate reports merged: the same issue reported by more than one tool is listed once
 1 known to be exploited (CISA KEV), 19 raised in priority by exploitation data
 Exploitation data: CISA KEV 2026.12.09 (1821 CVEs), EPSS 2026-12-09 (423977 CVEs, threshold 0.1)
 
   1. CRITICAL  8.6  [Trivy] CVE-2021-39144
      pom.xml:333
      CVE-2021-39144  KEV  EPSS 0.982 (top 0.1%)
-     reported by: Trivy, osv-scanner
+     reported by: Trivy, osv-scanner, grype
      why: raised from HIGH: in CISA KEV since 2023-03-10
   2. CRITICAL  8.1  [Trivy] CVE-2020-26217
      pom.xml:333
      CVE-2020-26217  EPSS 0.850 (top 0.3%)
-     reported by: Trivy, osv-scanner
+     reported by: Trivy, osv-scanner, grype
      why: raised from HIGH: EPSS 0.850 is at or above the 0.1 threshold
 ```
 
 The one finding attackers are known to exploit was rated HIGH by the scanner, and is now
-first, ahead of a 9.8 with less evidence of exploitation. The four scanners reported 153
-findings; every one of OSV-Scanner's 55 was also reported by Trivy, so 98 remain.
+first, ahead of a 9.8 with less evidence of exploitation. The five scanners made 189 reports;
+all 55 of OSV-Scanner's and all 36 of Grype's were also reported by Trivy, so 98 issues remain.
 
-The scanners run from releases pinned by our own SHA-256 (Trivy, OSV-Scanner, Gitleaks) or image digest
+The scanners run from releases pinned by our own SHA-256 (Trivy, OSV-Scanner, Grype, Gitleaks) or image digest
 (Semgrep), not by version tag: in March 2026 a compromised Trivy release was published with
 matching checksums, and the tags of its GitHub Action were moved to malicious commits.
 WebGoat's code is only read, never built or run.
@@ -261,8 +262,8 @@ Raise it to be stricter, lower it to be more cautious.
 
 ## How duplicates are merged
 
-Running more than one scanner of a kind is common, and they overlap: on the demo, Trivy and
-OSV-Scanner report the same XStream CVEs. fix-first lists each issue once, with every tool
+Running more than one scanner of a kind is common, and they overlap: on the demo, Trivy,
+OSV-Scanner and Grype report the same XStream CVEs. fix-first lists each issue once, with every tool
 that reported it:
 
 ```text
@@ -283,14 +284,18 @@ issue:
 
 "Same file" allows for tools reporting from different roots: `pom.xml` and
 `/home/runner/work/app/pom.xml` match, `a/pom.xml` and `b/pom.xml` do not. SARIF has no field
-for the package, so it is read from the message, in the formats of Trivy and OSV-Scanner;
-findings from other dependency scanners are not merged until their format is added.
+for the package, so it is read from the message, in the formats of Trivy, OSV-Scanner, Grype
+and Checkmarx One; findings from other dependency scanners are not merged until their format
+is added. Grype names Java packages without their group (`xstream`, not
+`com.thoughtworks.xstream:xstream`), so a name without a group matches the same artifact with
+one; two names that both have a group must match in full. Run Grype with `--by-cve`: by
+default it reports GitHub advisory ids for Java, which KEV and EPSS do not know.
 
 Every rule errs on the side of not merging. A missed duplicate costs one extra line in the
 report; a wrong merge hides a separate piece of work. So the same CVE in Jackson 2 and in
 Jackson 3 stays two findings (two upgrades), and a tool reporting something twice is left
 alone. The merged finding keeps the highest priority and score of its reports, and the most
-precise location.
+precise location: Grype writes line 1 for every dependency, Trivy the line that declares it.
 
 ## Tested scanners
 
@@ -304,8 +309,9 @@ real scans, and contain no real code or secrets.
 |---|---|---|
 | Semgrep | Code (SAST) | Severity only as `level`. CWE inside free-text tags (`CWE-89: ...`). |
 | CodeQL | Code (SAST) | Numeric `security-severity`. CWE as `external/cwe/cwe-089`. Results may reference rules by index only. |
-| Checkmarx One | Code and dependencies | `security-severity` in coarse steps (9.0, 7.0, 4.0 ...). Rule ids like `SQL Injection - <queryId> (sast)`. **No CWE ids.** |
+| Checkmarx One | Code and dependencies | `security-severity` in coarse steps (9.0, 7.0, 4.0 ...). Rule ids like `SQL Injection - <queryId> (sast)`. **No CWE ids.** Packages as `Maven-<group>:<artifact>-<version>`. |
 | Trivy | Dependencies (SCA) | Rule id is the CVE. Score as a string. Location is the manifest, not a code line. |
+| Grype | Dependencies (SCA) | Rule id is `<vulnerability>-<package>`; a GHSA id for Java unless run with `--by-cve`. Java packages named without their group. Line 1 for every dependency. |
 | OSV-Scanner | Dependencies (SCA) | Rule id is the CVE (or another advisory id), aliases in `deprecatedIds`. Location is an absolute `file://` URI with no line. Package and version only in the message. |
 | Checkov | Infrastructure as code | Failed checks as `error`. Skipped checks included with a `suppressions` entry. Paths are percent-encoded. |
 | Gitleaks | Secrets | **No level and no score**, so fix-first ranks by credential type. The secret itself is in `region.snippet.text`. |
