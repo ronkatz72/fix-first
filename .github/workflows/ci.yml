@@ -192,6 +192,55 @@ jobs:
           pwsh -NoProfile -File ./fix-first.ps1 src/test/resources/sarif/trivy.sarif | tee "$RUNNER_TEMP/pwsh.txt"
           grep -q "Exploitation data: CISA KEV" "$RUNNER_TEMP/pwsh.txt"
 
+  # The action as users run it: it downloads the release jar and verifies its attestation.
+  # The job has no permissions at all, the strictest token a workflow can have, so the
+  # verification is known to work with any token.
+  action-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A pull request that prepares the next release sets a version not published yet; the
+      # job then has nothing to download and says so instead of failing.
+      - name: Is the action's version released?
+        id: released
+        run: |
+          set -euo pipefail
+          version=$(sed -n '/^  version:/,/^  [a-z]/s/^    default: "\(.*\)"$/\1/p' action.yml)
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/v$version" >/dev/null; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::v$version is not released yet; skipping the download test"
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run the action
+        if: steps.released.outputs.released == 'true'
+        uses: ./
+        with:
+          format: text
+          output: report.txt
+          sarif: src/test/resources/sarif/trivy.sarif
+
+      # Only the report's first line is checked: what it ranks depends on today's live feeds,
+      # and a feed outage must not fail a job that tests the download and the verification.
+      - name: Check the report
+        if: steps.released.outputs.released == 'true'
+        run: |
+          cat report.txt
+          grep -Eq '^[0-9]+ findings?:' report.txt
+
   # Windows: build with mvnw.cmd and run the PowerShell wrapper under both Windows
   # PowerShell 5.1 (what a stock Windows machine has) and PowerShell 7.
   windows:
