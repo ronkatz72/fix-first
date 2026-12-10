@@ -156,7 +156,8 @@ jobs:
           if [[ -z "$expected" || "$expected" != "$actual" ]]; then
             echo "::error::the jar rebuilt from v$VERSION differs from the release"
             # Which entries differ, by CRC, to show the cause.
-            curl --silent --show-error --fail --location --proto '=https' --max-time 60 --output release.jar \
+            curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
+              --max-time 60 --output release.jar \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/fix-first-$VERSION.jar"
             # Python, because Windows runners have no unzip: name, CRC, size, attributes, time.
             list='import sys, zipfile

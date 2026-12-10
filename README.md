@@ -109,9 +109,14 @@ Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 
 Use Java 21, as the release does (Eclipse Temurin); another compiler version can produce
 different class files. On Windows two things could change the jar's bytes, and both are
-handled: Git converts text files to CRLF on checkout, so `.gitattributes` keeps the data
-files copied into the jar at LF (`-c core.autocrlf=false` makes sure of it); and Maven
-writes `pom.properties` with the platform's line endings, so the jar leaves it out.
+handled:
+
+- Git converts text files to CRLF on checkout. `.gitattributes` keeps the data files that
+  are copied into the jar at LF, and `-c core.autocrlf=false` makes sure of it.
+- Maven writes `pom.properties` with the platform's line endings. The build therefore leaves
+  the Maven descriptor (`META-INF/maven/.../pom.xml` and `pom.properties`) out of the jar:
+  `addMavenDescriptor` is `false` in `pom.xml`. fix-first reads its version from the
+  manifest, not from the descriptor.
 
 CI builds every commit twice and checks that the jars are identical, and the
 [Action check](.github/workflows/action-check.yml) workflow rebuilds the current release from
