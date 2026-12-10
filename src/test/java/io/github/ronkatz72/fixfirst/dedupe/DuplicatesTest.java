@@ -87,6 +87,33 @@ class DuplicatesTest {
     }
 
     @Test
+    void mergesGrypeWhichGivesJavaPackagesWithoutTheirGroup() {
+        Finding grype = new Finding("grype", CVE + "-xstream", Severity.HIGH, 8.5,
+                "A high vulnerability in java-archive package: xstream, version 1.4.5 was found at: /pom.xml",
+                new Location("/pom.xml", 1), Set.of(), Set.of(CVE), false);
+        List<RankedFinding> merged = merge(
+                trivy("com.thoughtworks.xstream:xstream", "1.4.5", "pom.xml", 333, 8.6), grype);
+
+        assertEquals(1, merged.size());
+        assertEquals(List.of("Trivy", "grype"), merged.get(0).tools());
+    }
+
+    @Test
+    void mergesCheckmarxOneSca() {
+        String cve = "CVE-2022-22965";
+        Finding checkmarx = new Finding("Checkmarx One", cve + " (sca)", Severity.CRITICAL, 9.0,
+                "Maven-org.springframework:spring-beans-5.3.17 (" + cve + ")",
+                new Location("pom.xml", 1), Set.of(), Set.of(cve), false);
+        Finding trivy = new Finding("Trivy", cve, Severity.CRITICAL, 9.8,
+                "Package: org.springframework:spring-beans\nInstalled Version: 5.3.17\nVulnerability " + cve,
+                new Location("pom.xml", 41), Set.of(), Set.of(cve), false);
+
+        List<RankedFinding> merged = merge(checkmarx, trivy);
+        assertEquals(1, merged.size());
+        assertEquals(List.of("Trivy", "Checkmarx One"), merged.get(0).tools());
+    }
+
+    @Test
     void keepsTheSameCveInDifferentPackagesApart() {
         // Jackson 2 and Jackson 3 both affected: two upgrades to make, so two findings.
         List<RankedFinding> merged = merge(
@@ -200,6 +227,8 @@ class DuplicatesTest {
             "./app/pom.xml,                   /work/app/pom.xml,         true",
             "app\\pom.xml,                    app/pom.xml,               true",
             "a/pom.xml,                       b/pom.xml,                 false",
+            "/pom.xml,                        /builds/app/pom.xml,       true",
+            "/pom.xml,                        pom.xml,                   true",
             "mypom.xml,                       pom.xml,                   false",
             "'',                              pom.xml,                   false"
     })

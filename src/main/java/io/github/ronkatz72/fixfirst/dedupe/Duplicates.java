@@ -19,8 +19,8 @@ import java.util.Optional;
  *
  * <p>Two findings are the same issue only when they come from different tools and:
  * <ul>
- *   <li><b>dependencies:</b> share a CVE, name the same package and version, and point to the
- *       same manifest file. Lines are ignored: some scanners give the dependency's line, others
+ *   <li><b>dependencies:</b> share a CVE, name the same package and version (see
+ *       {@link PackageRef#sameAs}), and point to the same manifest file. Lines are ignored: some scanners give the dependency's line, others
  *       none.</li>
  *   <li><b>code:</b> share a CWE and point to the same line of the same file.</li>
  *   <li><b>secrets:</b> both come from a secret scanner and point to the same line of the same
@@ -102,7 +102,8 @@ public final class Duplicates {
         return Optional.of(switch (kind.get()) {
             case DEPENDENCY -> {
                 PackageRef p = PackageRef.fromMessage(f.message()).orElseThrow();
-                yield "dep|" + file + "|" + p.name() + "|" + p.version();
+                // The artifact, not the full name: Grype gives Java packages without a group.
+                yield "dep|" + file + "|" + p.artifact() + "|" + p.version();
             }
             case CODE -> "code|" + file + "|" + f.location().startLine();
             case SECRET -> "secret|" + file + "|" + f.location().startLine();
@@ -137,7 +138,8 @@ public final class Duplicates {
         }
         return switch (kind.get()) {
             case DEPENDENCY -> !Collections.disjoint(a.cves(), b.cves())
-                    && PackageRef.fromMessage(a.message()).equals(PackageRef.fromMessage(b.message()));
+                    && PackageRef.fromMessage(a.message()).orElseThrow()
+                            .sameAs(PackageRef.fromMessage(b.message()).orElseThrow());
             case CODE -> a.location().startLine() == b.location().startLine()
                     && !Collections.disjoint(a.cwes(), b.cwes());
             case SECRET -> a.location().startLine() == b.location().startLine();
@@ -154,10 +156,14 @@ public final class Duplicates {
         return x.equals(y) || x.endsWith("/" + y) || y.endsWith("/" + x);
     }
 
+    /**
+     * Forward slashes, without leading "./" or "/": Grype writes paths in the scanned directory
+     * as "/pom.xml", which must match "pom.xml" and "/home/runner/work/app/pom.xml" alike.
+     */
     private static String normalize(String uri) {
         String p = uri.replace('\\', '/');
-        while (p.startsWith("./")) {
-            p = p.substring(2);
+        while (p.startsWith("./") || p.startsWith("/")) {
+            p = p.substring(p.startsWith("/") ? 1 : 2);
         }
         return p;
     }

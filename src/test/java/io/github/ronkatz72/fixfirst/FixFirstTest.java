@@ -9,6 +9,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -148,6 +149,23 @@ class FixFirstTest {
         assertEquals(1, count(report, "CVE-2021-44228  KEV"), "Log4Shell listed once: " + report);
         assertEquals(2, count(report, "reported by: Trivy, osv-scanner"), report);
         assertEquals(2, count(report, "CVE-2023-34062  EPSS"), "different versions stay apart: " + report);
+    }
+
+    @Test
+    void mergesThreeDependencyScannersAndKeepsAVersionMismatchApart() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run(fixture("trivy.sarif"), fixture("osv-scanner.sarif"),
+                fixture("grype.sarif")));
+        String report = out.toString(StandardCharsets.UTF_8);
+
+        // Log4Shell: all three agree. Text4Shell: Grype reports version 1.10.0, so only Trivy
+        // and OSV-Scanner merge and Grype's report stays on its own.
+        List<String> reportedBy = report.lines().filter(l -> l.contains("reported by:")).toList();
+        assertEquals(2, reportedBy.size(), report);
+        assertEquals(1, reportedBy.stream()
+                .filter(l -> l.contains("Trivy") && l.contains("osv-scanner") && l.contains("grype")).count(), report);
+        assertEquals(1, reportedBy.stream().filter(l -> !l.contains("grype")).count(), report);
+        assertTrue(report.contains("3 duplicate reports merged"), report);
+        assertTrue(report.startsWith("5 findings:"), report);
     }
 
     private static int count(String text, String part) {
