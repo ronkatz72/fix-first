@@ -36,6 +36,8 @@ env:
   TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
   GITLEAKS_VERSION: 8.30.1
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  OSV_SCANNER_VERSION: 2.7.1
+  OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
   SEMGREP_VERSION: 1.188.0
   SEMGREP_IMAGE: semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
 
@@ -76,7 +78,8 @@ jobs:
           done
           exit 1
 
-      - name: Install Trivy and Gitleaks
+      # Semgrep is not installed here: it runs from its Docker image, pinned by digest, below.
+      - name: Install Trivy, OSV-Scanner and Gitleaks
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/bin"
@@ -93,10 +96,16 @@ jobs:
           fetch gitleaks.tar.gz \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
             "$GITLEAKS_SHA256" gitleaks
+          # OSV-Scanner is released as a bare binary, not an archive.
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 120 \
+            --output "$bin/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "$OSV_SCANNER_SHA256  $bin/osv-scanner" | sha256sum --check --strict
+          chmod +x "$bin/osv-scanner"
           echo "$bin" >> "$GITHUB_PATH"
 
-      # Each scanner runs from the WebGoat directory and scans ".", so all three report paths
-      # relative to the WebGoat repository root.
+      # Each scanner runs from the WebGoat directory and scans ".". Semgrep, Trivy and Gitleaks
+      # then report paths relative to it; OSV-Scanner reports absolute paths.
       # Semgrep (SAST): reads the source code for unsafe patterns, such as user input reaching
       # a SQL query, an XML parser or a file path.
       - name: Semgrep (code)
@@ -132,6 +141,17 @@ jobs:
           trivy fs --scanners vuln --skip-version-check \
             --format sarif --output "$RUNNER_TEMP/sarif/trivy.sarif" .
 
+      # OSV-Scanner (SCA): Google's dependency scanner, using the OSV.dev vulnerability database.
+      # It covers the same ground as Trivy on purpose, so the report shows how fix-first handles
+      # two tools reporting the same vulnerability. Exit code 1 means "vulnerabilities found".
+      - name: OSV-Scanner (dependencies)
+        working-directory: webgoat
+        run: |
+          status=0
+          osv-scanner scan source --recursive . \
+            --format sarif --output-file "$RUNNER_TEMP/sarif/osv-scanner.sarif" || status=$?
+          [ "$status" -le 1 ]
+
       # Gitleaks (secret scanning): finds passwords, keys and tokens committed into the code.
       # --redact keeps the secrets themselves out of the report and the uploaded artifact.
       - name: Gitleaks (secrets)
@@ -146,12 +166,12 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/sarif"
-          "$GITHUB_WORKSPACE/fix-first.sh" semgrep.sarif trivy.sarif gitleaks.sarif \
+          "$GITHUB_WORKSPACE/fix-first.sh" semgrep.sarif trivy.sarif osv-scanner.sarif gitleaks.sarif \
             | tee "$RUNNER_TEMP/report.txt"
           {
             echo "## fix-first on OWASP WebGoat"
             echo
-            echo "Semgrep ${SEMGREP_VERSION} (\`p/java\` rules), Trivy ${TRIVY_VERSION} and Gitleaks ${GITLEAKS_VERSION} on"
+            echo "Semgrep ${SEMGREP_VERSION} (\`p/java\` rules), Trivy ${TRIVY_VERSION}, OSV-Scanner ${OSV_SCANNER_VERSION} and Gitleaks ${GITLEAKS_VERSION} on"
             echo "[WebGoat at ${WEBGOAT_COMMIT:0:7}](https://github.com/WebGoat/WebGoat/tree/${WEBGOAT_COMMIT}),"
             echo "ranked with today's CISA KEV catalog and EPSS scores. The SARIF files are attached to this run."
             echo

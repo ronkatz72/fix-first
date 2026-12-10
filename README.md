@@ -185,7 +185,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 ## Demo on real scanner output
 
 The [Demo workflow](https://github.com/ronkatz72/fix-first/actions/workflows/demo.yml) runs
-three real scanners on a pinned commit of [OWASP WebGoat](https://github.com/WebGoat/WebGoat),
+four real scanners on a pinned commit of [OWASP WebGoat](https://github.com/WebGoat/WebGoat),
 a deliberately vulnerable Java application, and ranks their output with today's KEV and EPSS
 data:
 
@@ -193,10 +193,12 @@ data:
 |---|---|---|
 | Semgrep (`p/java` rules) | the code | SQL injection, XXE, path traversal, open redirect, ... |
 | Trivy | the dependencies in `pom.xml` | known CVEs, most of them in an old XStream kept for a lesson |
+| OSV-Scanner | the same dependencies, with Google's OSV.dev database | mostly the same CVEs as Trivy, on purpose, to show two tools reporting the same issue |
 | Gitleaks | committed secrets | private keys, JWTs and API keys used in the lessons |
 
 It runs weekly and on demand, and each run's summary page shows the full report; the SARIF
-files are attached to the run. The start of the report from 10 December 2026:
+files are attached to the run. The start of the report from 10 December 2026, before
+OSV-Scanner was added:
 
 ```text
 98 findings: 14 critical, 75 high, 9 medium, 0 low, 0 info
@@ -219,7 +221,7 @@ Exploitation data: CISA KEV 2026.12.09 (1821 CVEs), EPSS 2026-12-09 (423977 CVEs
 The one finding attackers are known to exploit was rated HIGH by the scanner, and is now
 first. The 9.8 below it has the higher CVSS score but less evidence of exploitation.
 
-The scanners run from releases pinned by our own SHA-256 (Trivy, Gitleaks) or image digest
+The scanners run from releases pinned by our own SHA-256 (Trivy, OSV-Scanner, Gitleaks) or image digest
 (Semgrep), not by version tag: in March 2026 a compromised Trivy release was published with
 matching checksums, and the tags of its GitHub Action were moved to malicious commits.
 WebGoat's code is only read, never built or run.
