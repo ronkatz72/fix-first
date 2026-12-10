@@ -145,10 +145,11 @@ runs:
           # shellcheck disable=SC2206
           matches=($pattern)
           unset IFS
+          # The count first: bash before 4.4 calls an empty "${matches[@]}" unbound under set -u.
+          (( ${#matches[@]} > 0 )) || { echo "::error::no file matches '$pattern'"; exit 1; }
           for file in "${matches[@]}"; do
             [[ -f "$file" ]] || { echo "::error::no file matches '$pattern'"; exit 1; }
           done
-          (( ${#matches[@]} > 0 )) || { echo "::error::no file matches '$pattern'"; exit 1; }
           files+=("${matches[@]}")
         done <<<"$SARIF"
         (( ${#files[@]} > 0 )) || { echo "::error::the sarif input is empty"; exit 1; }
@@ -156,5 +157,6 @@ runs:
         read -ra extra <<<"$ARGS"
         options=(--format "$FORMAT")
         [[ -n "$OUTPUT" ]] && options+=(--output "$OUTPUT")
-        bash "$SCRIPT" "${options[@]}" "${extra[@]}" -- "${files[@]}"
+        # ${extra[@]+...}: extra is empty without args, and bash 3.2 calls that unbound.
+        bash "$SCRIPT" "${options[@]}" ${extra[@]+"${extra[@]}"} -- "${files[@]}"
         echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
