@@ -131,8 +131,8 @@ runs:
           [[ -n "$pattern" ]] || continue
           # Glob expansion is wanted here, word splitting is not: IFS is empty, so a path
           # with spaces stays one path. A pattern without wildcards stays as written.
-          # shellcheck disable=SC2206
           IFS=''
+          # shellcheck disable=SC2206
           matches=($pattern)
           unset IFS
           for file in "${matches[@]}"; do
