@@ -50,7 +50,7 @@ Active development. What works today:
 - [x] Rank by real-world exploit likelihood ([EPSS](https://www.first.org/epss/))
 - [ ] Detect the same issue reported by more than one tool
 - [ ] Markdown and HTML reports
-- [ ] End-to-end demo in CI against a deliberately vulnerable application
+- [x] End-to-end demo in CI against a deliberately vulnerable application ([below](#demo-on-real-scanner-output))
 - [ ] Read non-SARIF formats, starting with Sonatype Lifecycle (Nexus IQ) policy reports
 
 ## Usage
@@ -182,6 +182,48 @@ Order within each level: known exploited (KEV) first, ransomware-related before 
 Text4Shell (CVE-2022-42889) has a higher CVSS score than Spring4Shell (CVE-2022-22965), but
 only Spring4Shell is known to be exploited, so it comes first.
 
+## Demo on real scanner output
+
+The [Demo workflow](https://github.com/ronkatz72/fix-first/actions/workflows/demo.yml) runs
+three real scanners on a pinned commit of [OWASP WebGoat](https://github.com/WebGoat/WebGoat),
+a deliberately vulnerable Java application, and ranks their output with today's KEV and EPSS
+data:
+
+| Scanner | Looks at | Found |
+|---|---|---|
+| Semgrep (`p/java` rules) | the code | SQL injection, XXE, path traversal, open redirect, ... |
+| Trivy | the dependencies in `pom.xml` | known CVEs, most of them in an old XStream kept for a lesson |
+| Gitleaks | committed secrets | private keys, JWTs and API keys used in the lessons |
+
+It runs weekly and on demand, and each run's summary page shows the full report; the SARIF
+files are attached to the run. The start of the report from 10 December 2026:
+
+```text
+98 findings: 14 critical, 75 high, 9 medium, 0 low, 0 info
+1 known to be exploited (CISA KEV), 19 raised in priority by exploitation data
+Exploitation data: CISA KEV 2026.12.09 (1821 CVEs), EPSS 2026-12-09 (423977 CVEs, threshold 0.1)
+
+  1. CRITICAL  8.6  [Trivy] CVE-2021-39144
+     pom.xml:333
+     CVE-2021-39144  KEV  EPSS 0.982 (top 0.1%)
+     why: raised from HIGH: in CISA KEV since 2023-03-10
+  2. CRITICAL  8.1  [Trivy] CVE-2020-26217
+     pom.xml:333
+     CVE-2020-26217  EPSS 0.850 (top 0.3%)
+     why: raised from HIGH: EPSS 0.850 is at or above the 0.1 threshold
+  3. CRITICAL  9.8  [Trivy] CVE-2013-7285
+     pom.xml:333
+     CVE-2013-7285  EPSS 0.840 (top 0.4%)
+```
+
+The one finding attackers are known to exploit was rated HIGH by the scanner, and is now
+first. The 9.8 below it has the higher CVSS score but less evidence of exploitation.
+
+The scanners run from releases pinned by our own SHA-256 (Trivy, Gitleaks) or image digest
+(Semgrep), not by version tag: in March 2026 a compromised Trivy release was published with
+matching checksums, and the tags of its GitHub Action were moved to malicious commits.
+WebGoat's code is only read, never built or run.
+
 ## How priority is decided
 
 A scanner's severity says how bad a vulnerability would be if exploited. It does not say
@@ -268,6 +310,10 @@ build third-party code:
   or rejected leave the finding visible, as the SARIF specification intends.
 - CI runs with read-only permissions, pins every action to a commit SHA, and does not
   persist the checkout token. Dependabot keeps dependencies and pins current.
+- Maven itself is pinned by SHA-256 through the Maven wrapper. The Java dependencies are
+  pinned by version only: Maven has no built-in way to pin each one by hash. Maven Central
+  never lets a published version change, but a new malicious version could still arrive
+  through a Dependabot pull request, so those are reviewed before merging.
 - The repository uses SHA-1 object ids. GitHub's SHA-256 repositories are still in preview;
   Git's hardened SHA-1 detects known collision attacks such as SHAttered.
 

@@ -1,0 +1,170 @@
+name: Demo
+
+# Runs three real scanners on a pinned commit of OWASP WebGoat, a deliberately vulnerable
+# Java application, and ranks their SARIF output with fix-first and today's CISA KEV and EPSS
+# data. The report is shown on the run's summary page; the SARIF files are kept as an artifact.
+#
+# Separate from CI: it depends on outside services (the scanners' rule and vulnerability
+# databases, the KEV and EPSS feeds), so it runs weekly and on demand, and on pull requests
+# only when this file changes.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 5 * * 1"
+  pull_request:
+    paths:
+      - .github/workflows/demo.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The code under scan. WebGoat v2026.5; GPL-2.0-or-later. It is only read here, never built
+  # or run.
+  WEBGOAT_COMMIT: 7e198f39189f33e1912f7cbb60e24e42635ca06a
+
+  # Scanners, pinned by our own SHA-256 or image digest rather than by version tag or by the
+  # checksum file published next to the release: in March 2026 a compromised Trivy release
+  # shipped with matching checksums, and its GitHub Action tags were moved to malicious
+  # commits. These hashes were checked against each project's published checksums when pinned.
+  TRIVY_VERSION: 0.76.2
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  SEMGREP_VERSION: 1.188.0
+  SEMGREP_IMAGE: semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out WebGoat
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WebGoat/WebGoat
+          ref: ${{ env.WEBGOAT_COMMIT }}
+          path: webgoat
+          persist-credentials: false
+
+      # The Maven cache also holds WebGoat's dependencies (see below), so its key covers both POMs.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            webgoat/pom.xml
+
+      # Maven Central sometimes rate-limits shared runner IPs (HTTP 429) for a few minutes.
+      # The Maven steps below retry twice, waiting longer each time.
+      - name: Build fix-first
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw --batch-mode --no-transfer-progress package -DskipTests && exit 0
+            [ "$attempt" -lt 3 ] && { echo "::warning::Maven failed, retrying in $((attempt * 60))s"; sleep $((attempt * 60)); }
+          done
+          exit 1
+
+      - name: Install Trivy and Gitleaks
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+              --max-time 120 --output "$RUNNER_TEMP/$1" "$2"
+            echo "$3  $RUNNER_TEMP/$1" | sha256sum --check --strict
+            tar -xzf "$RUNNER_TEMP/$1" -C "$bin" "$4"
+          }
+          fetch trivy.tar.gz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            "$TRIVY_SHA256" trivy
+          fetch gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            "$GITLEAKS_SHA256" gitleaks
+          echo "$bin" >> "$GITHUB_PATH"
+
+      # Each scanner runs from the WebGoat directory and scans ".", so all three report paths
+      # relative to the WebGoat repository root.
+      # Semgrep (SAST): reads the source code for unsafe patterns, such as user input reaching
+      # a SQL query, an XML parser or a file path.
+      - name: Semgrep (code)
+        working-directory: webgoat
+        run: |
+          mkdir -p "$RUNNER_TEMP/sarif"
+          docker run --rm \
+            --volume "$PWD:/src:ro" \
+            --volume "$RUNNER_TEMP/sarif:/out" \
+            --workdir /src \
+            "$SEMGREP_IMAGE" \
+            semgrep scan --config p/java --metrics off --sarif --output /out/semgrep.sarif .
+
+      # Trivy (SCA): lists the third-party libraries the application depends on and looks up
+      # known vulnerabilities (CVEs) in each version.
+      #
+      # Trivy reads WebGoat's POM and needs the POMs it inherits from (Spring Boot's parent and
+      # BOMs) to know the dependency versions. Fetching them straight from Maven Central on every
+      # run gets the runner's IP rate-limited (HTTP 429), so our own pinned Maven downloads them
+      # once into the cached local repository, where Trivy finds them. This only downloads files:
+      # WebGoat's POM declares no build extensions, so none of its code runs.
+      - name: Fetch WebGoat's dependency POMs into the Maven cache
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw --batch-mode --no-transfer-progress --file webgoat/pom.xml dependency:resolve && exit 0
+            [ "$attempt" -lt 3 ] && { echo "::warning::Maven failed, retrying in $((attempt * 60))s"; sleep $((attempt * 60)); }
+          done
+          exit 1
+
+      - name: Trivy (dependencies)
+        working-directory: webgoat
+        run: |
+          trivy fs --scanners vuln --skip-version-check \
+            --format sarif --output "$RUNNER_TEMP/sarif/trivy.sarif" .
+
+      # Gitleaks (secret scanning): finds passwords, keys and tokens committed into the code.
+      # --redact keeps the secrets themselves out of the report and the uploaded artifact.
+      - name: Gitleaks (secrets)
+        working-directory: webgoat
+        run: |
+          gitleaks dir . --redact --no-banner --exit-code 0 \
+            --report-format sarif --report-path "$RUNNER_TEMP/sarif/gitleaks.sarif"
+
+      - name: Rank with fix-first
+        env:
+          FIX_FIRST_CACHE: ${{ runner.temp }}/intel-cache
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/sarif"
+          "$GITHUB_WORKSPACE/fix-first.sh" semgrep.sarif trivy.sarif gitleaks.sarif \
+            | tee "$RUNNER_TEMP/report.txt"
+          {
+            echo "## fix-first on OWASP WebGoat"
+            echo
+            echo "Semgrep ${SEMGREP_VERSION} (\`p/java\` rules), Trivy ${TRIVY_VERSION} and Gitleaks ${GITLEAKS_VERSION} on"
+            echo "[WebGoat at ${WEBGOAT_COMMIT:0:7}](https://github.com/WebGoat/WebGoat/tree/${WEBGOAT_COMMIT}),"
+            echo "ranked with today's CISA KEV catalog and EPSS scores. The SARIF files are attached to this run."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/report.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/report.txt" "$RUNNER_TEMP/sarif/fix-first-report.txt"
+
+      - name: Keep the SARIF files and the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webgoat-scans
+          path: ${{ runner.temp }}/sarif/
+          retention-days: 30
+          if-no-files-found: error
