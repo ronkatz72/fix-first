@@ -24,9 +24,9 @@ branding:
 inputs:
   sarif:
     description: >
-      Scanner SARIF files to rank: paths or glob patterns (** included), one per line. Spaces
-      inside a line are part of the path. Use / between folders, also on Windows. Patterns that
-      match nothing are an error.
+      Scanner SARIF files to rank: paths or glob patterns, one per line. Spaces inside a line
+      are part of the path. Use / between folders, also on Windows. ** (any depth) needs bash 4,
+      so not on macOS runners. Patterns that match nothing are an error.
     required: true
   format:
     description: Report format, text, json or sarif.
@@ -106,10 +106,16 @@ runs:
         SCRIPT: ${{ github.action_path }}/fix-first.sh
       run: |
         set -euo pipefail
-        shopt -s globstar nullglob
+        shopt -s nullglob
+        # ** needs bash 4. macOS ships bash 3.2, so there a pattern with ** is an error (below);
+        # plain wildcards and file names work everywhere.
+        globstar=0
+        shopt -s globstar 2>/dev/null && globstar=1
 
-        # GitHub-hosted runners have Java 21 installed but may default to an older one.
-        for home in "${JAVA_HOME_21_X64:-}" "${JAVA_HOME_21_ARM64:-}"; do
+        # GitHub-hosted runners have Java 21 installed but may default to an older one. Its
+        # variable is JAVA_HOME_21_X64, JAVA_HOME_21_ARM64 or JAVA_HOME_21_arm64, by runner.
+        for var in $(compgen -v | grep '^JAVA_HOME_21_' || true); do
+          home="${!var}"
           [[ -n "$home" ]] || continue
           # On Windows the variable holds a C:\ path; bash needs /c/... in PATH.
           command -v cygpath >/dev/null && home="$(cygpath -u "$home")"
@@ -129,16 +135,21 @@ runs:
           pattern="${pattern#"${pattern%%[![:space:]]*}"}"
           pattern="${pattern%"${pattern##*[![:space:]]}"}"
           [[ -n "$pattern" ]] || continue
+          if [[ "$pattern" == *'**'* && "$globstar" == 0 ]]; then
+            echo "::error::'$pattern' uses **, which needs bash 4 or later; this runner has bash $BASH_VERSION (macOS ships 3.2). List the files or use single-level wildcards such as scans/*.sarif."
+            exit 1
+          fi
           # Glob expansion is wanted here, word splitting is not: IFS is empty, so a path
           # with spaces stays one path. A pattern without wildcards stays as written.
           IFS=''
           # shellcheck disable=SC2206
           matches=($pattern)
           unset IFS
+          # The count first: bash before 4.4 calls an empty "${matches[@]}" unbound under set -u.
+          (( ${#matches[@]} > 0 )) || { echo "::error::no file matches '$pattern'"; exit 1; }
           for file in "${matches[@]}"; do
             [[ -f "$file" ]] || { echo "::error::no file matches '$pattern'"; exit 1; }
           done
-          (( ${#matches[@]} > 0 )) || { echo "::error::no file matches '$pattern'"; exit 1; }
           files+=("${matches[@]}")
         done <<<"$SARIF"
         (( ${#files[@]} > 0 )) || { echo "::error::the sarif input is empty"; exit 1; }
@@ -146,5 +157,6 @@ runs:
         read -ra extra <<<"$ARGS"
         options=(--format "$FORMAT")
         [[ -n "$OUTPUT" ]] && options+=(--output "$OUTPUT")
-        bash "$SCRIPT" "${options[@]}" "${extra[@]}" -- "${files[@]}"
+        # ${extra[@]+...}: extra is empty without args, and bash 3.2 calls that unbound.
+        bash "$SCRIPT" "${options[@]}" ${extra[@]+"${extra[@]}"} -- "${files[@]}"
         echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
