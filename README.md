@@ -231,10 +231,10 @@ have, and runs on Linux and Windows runners.
 
 | Input | Default | |
 |---|---|---|
-| `sarif` | (required) | Files or glob patterns (`**` included), separated by spaces or new lines. A pattern that matches nothing is an error. |
+| `sarif` | (required) | Files or glob patterns (`**` included), one per line. Spaces inside a line are part of the path. Use `/` between folders, also on Windows. A pattern that matches nothing is an error. |
 | `format` | `sarif` | `text`, `json` or `sarif`. |
 | `output` | `fix-first.sarif` | Report file. Empty prints the report to the job log. |
-| `args` | | Other options, for example `--epss-threshold 0.2`. |
+| `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
 | `version` | the action's release | Release to download. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
 

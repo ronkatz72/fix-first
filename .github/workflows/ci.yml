@@ -111,6 +111,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fix-first-data"
           cp src/test/resources/intel/kev.json "$RUNNER_TEMP/fix-first-data/kev.json"
           gzip -c src/test/resources/intel/epss.csv > "$RUNNER_TEMP/fix-first-data/epss.csv.gz"
+          # Paths with spaces, in the input patterns and in the output.
+          mkdir -p "My Scans/sub dir" "$RUNNER_TEMP/report dir"
+          cp src/test/resources/sarif/trivy.sarif "My Scans/trivy scan.sarif"
+          cp src/test/resources/sarif/gitleaks.sarif src/test/resources/sarif/grype.sarif "My Scans/sub dir/"
 
       - name: Run the action
         id: action
@@ -119,10 +123,10 @@ jobs:
           FIX_FIRST_OFFLINE: "1"
         with:
           jar: target/fix-first.jar
-          output: ${{ runner.temp }}/action.sarif
+          output: ${{ runner.temp }}/report dir/fix first.sarif
           sarif: |
-            src/test/resources/sarif/trivy.sarif
-            src/test/resources/sarif/**/g*.sarif
+            My Scans/trivy scan.sarif
+            My Scans/**/g*.sarif
 
       - name: Check the action's report
         env:
@@ -239,6 +243,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fix-first-data"
           cp src/test/resources/intel/kev.json "$RUNNER_TEMP/fix-first-data/kev.json"
           gzip -c src/test/resources/intel/epss.csv > "$RUNNER_TEMP/fix-first-data/epss.csv.gz"
+          # Paths with spaces, in the input patterns and in the output.
+          mkdir -p "My Scans/sub dir" "report dir"
+          cp src/test/resources/sarif/trivy.sarif "My Scans/sub dir/trivy scan.sarif"
 
       - name: Run the action
         id: action
@@ -248,14 +255,14 @@ jobs:
         with:
           jar: target/fix-first.jar
           format: text
-          output: action.txt
-          sarif: src/test/resources/sarif/trivy.sarif
+          output: report dir/fix first.txt
+          sarif: My Scans/**/*.sarif
 
       - name: Check the action's report
         shell: bash
         run: |
-          cat action.txt
-          grep -q "1 known to be exploited (CISA KEV)" action.txt
+          cat "report dir/fix first.txt"
+          grep -q "1 known to be exploited (CISA KEV)" "report dir/fix first.txt"
 
       # The download path under Windows PowerShell 5.1. A feed outage must not fail the build.
       - name: Live download with Windows PowerShell 5.1

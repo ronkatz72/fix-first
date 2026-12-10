@@ -24,8 +24,9 @@ branding:
 inputs:
   sarif:
     description: >
-      Scanner SARIF files to rank: paths or glob patterns (** included), separated by spaces or
-      new lines. Patterns that match nothing are an error.
+      Scanner SARIF files to rank: paths or glob patterns (** included), one per line. Spaces
+      inside a line are part of the path. Use / between folders, also on Windows. Patterns that
+      match nothing are an error.
     required: true
   format:
     description: Report format, text, json or sarif.
@@ -123,17 +124,23 @@ runs:
         fi
 
         files=()
-        read -ra patterns <<<"$(tr '\n' ' ' <<<"$SARIF")"
-        for pattern in "${patterns[@]}"; do
-          # Glob expansion is wanted here; a pattern without wildcards stays as written.
+        while IFS= read -r pattern; do
+          # Trim the indentation and trailing spaces YAML may leave; skip empty lines.
+          pattern="${pattern#"${pattern%%[![:space:]]*}"}"
+          pattern="${pattern%"${pattern##*[![:space:]]}"}"
+          [[ -n "$pattern" ]] || continue
+          # Glob expansion is wanted here, word splitting is not: IFS is empty, so a path
+          # with spaces stays one path. A pattern without wildcards stays as written.
           # shellcheck disable=SC2206
+          IFS=''
           matches=($pattern)
+          unset IFS
           for file in "${matches[@]}"; do
             [[ -f "$file" ]] || { echo "::error::no file matches '$pattern'"; exit 1; }
           done
           (( ${#matches[@]} > 0 )) || { echo "::error::no file matches '$pattern'"; exit 1; }
           files+=("${matches[@]}")
-        done
+        done <<<"$SARIF"
         (( ${#files[@]} > 0 )) || { echo "::error::the sarif input is empty"; exit 1; }
 
         read -ra extra <<<"$ARGS"
