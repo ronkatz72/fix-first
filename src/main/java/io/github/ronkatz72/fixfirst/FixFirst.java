@@ -7,18 +7,25 @@ import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
+import io.github.ronkatz72.fixfirst.report.ReportContext;
+import io.github.ronkatz72.fixfirst.report.ReportFormat;
 import io.github.ronkatz72.fixfirst.report.TextReport;
 import io.github.ronkatz72.fixfirst.sarif.SarifParseException;
 import io.github.ronkatz72.fixfirst.sarif.SarifParser;
 
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
-import java.math.BigDecimal;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -34,12 +41,13 @@ public final class FixFirst {
     static final int EXIT_OK = 0;
     static final int EXIT_USAGE = 2;
     static final int EXIT_INPUT_ERROR = 3;
+    static final int EXIT_OUTPUT_ERROR = 4;
 
     private static final String USAGE = """
             Usage: fix-first [options] [--] <file.sarif> [<file.sarif> ...]
 
-            Reads SARIF files from one or more security scanners and prints
-            the findings ordered by what to fix first.
+            Reads SARIF files from one or more security scanners and reports
+            the findings ordered by what to fix first, each issue once.
 
             Exploitation data (optional, recommended):
               --kev FILE             CISA Known Exploited Vulnerabilities catalog (JSON).
@@ -53,6 +61,13 @@ public final class FixFirst {
               curl -sSfLO https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
               curl -sSfLO https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
 
+            Output:
+              --format FORMAT        text (default) for people, json for scripts,
+                                     or sarif for GitHub code scanning and other
+                                     tools that read SARIF.
+              --output FILE          Write the report to FILE instead of standard
+                                     output. An existing file is replaced.
+
             Other options:
               --include-suppressed   Also list findings the scanner marked as
                                      suppressed (ignore comments, baselines).
@@ -63,7 +78,8 @@ public final class FixFirst {
             Options that take a value accept "--kev FILE" and "--kev=FILE".
             """;
 
-    private static final List<String> VALUE_OPTIONS = List.of("--kev", "--epss", "--epss-threshold");
+    private static final List<String> VALUE_OPTIONS =
+            List.of("--kev", "--epss", "--epss-threshold", "--format", "--output");
 
     private FixFirst() {
     }
@@ -127,6 +143,13 @@ public final class FixFirst {
                 usageError = "--epss-threshold must be a number from 0 to 1, was: " + values.get("--epss-threshold");
             }
         }
+        ReportFormat format = ReportFormat.named("text").orElseThrow();
+        if (usageError == null && values.containsKey("--format")) {
+            format = ReportFormat.named(values.get("--format")).orElse(null);
+            if (format == null) {
+                usageError = "--format must be text, json or sarif, was: " + values.get("--format");
+            }
+        }
         if (usageError == null && files.isEmpty()) {
             usageError = "no input files";
         }
@@ -138,18 +161,16 @@ public final class FixFirst {
 
         KevCatalog kev = KevCatalog.empty();
         EpssScores epss = EpssScores.empty();
-        List<String> intel = new ArrayList<>();
+        ReportContext.Kev kevUsed = null;
+        ReportContext.Epss epssUsed = null;
         try {
             if (values.containsKey("--kev")) {
                 kev = KevCatalog.load(Path.of(values.get("--kev")));
-                intel.add(String.format(Locale.ROOT, "CISA KEV %s (%d CVEs)",
-                        kev.version().isEmpty() ? "catalog" : kev.version(), kev.size()));
+                kevUsed = new ReportContext.Kev(kev.version(), kev.size());
             }
             if (values.containsKey("--epss")) {
                 epss = EpssScores.load(Path.of(values.get("--epss")));
-                intel.add(String.format(Locale.ROOT, "EPSS %s(%d CVEs, threshold %s)",
-                        epss.scoreDate().isEmpty() ? "" : epss.scoreDate() + " ", epss.size(),
-                        BigDecimal.valueOf(threshold).stripTrailingZeros().toPlainString()));
+                epssUsed = new ReportContext.Epss(epss.scoreDate(), epss.size(), threshold);
             }
         } catch (IntelLoadException e) {
             error(err, e.getMessage());
@@ -174,7 +195,31 @@ public final class FixFirst {
         }
 
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
-        TextReport.print(ranked, out, includeSuppressed, String.join(", ", intel));
+        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed);
+        if (!values.containsKey("--output")) {
+            try {
+                format.write(ranked, context, out);
+            } catch (IOException e) {
+                error(err, "cannot write the report: " + e.getMessage());
+                return EXIT_OUTPUT_ERROR;
+            }
+            return EXIT_OK;
+        }
+        String target = values.get("--output");
+        try (OutputStream file = new BufferedOutputStream(Files.newOutputStream(Path.of(target)))) {
+            format.write(ranked, context, file);
+        } catch (FileSystemException e) {
+            // Its message repeats the path; the reason alone reads better after ours.
+            String reason = e.getReason() != null ? e.getReason()
+                    : e instanceof NoSuchFileException ? "no such directory"
+                    : e instanceof AccessDeniedException ? "permission denied"
+                    : e.getClass().getSimpleName();
+            error(err, "cannot write " + target + ": " + reason);
+            return EXIT_OUTPUT_ERROR;
+        } catch (IOException | InvalidPathException e) {
+            error(err, "cannot write " + target + ": " + e.getMessage());
+            return EXIT_OUTPUT_ERROR;
+        }
         return EXIT_OK;
     }
 

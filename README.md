@@ -49,6 +49,7 @@ Active development. What works today:
 - [x] Flag vulnerabilities known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
 - [x] Rank by real-world exploit likelihood ([EPSS](https://www.first.org/epss/))
 - [x] Detect the same issue reported by more than one tool ([how](#how-duplicates-are-merged))
+- [x] Reports as JSON for scripts and as SARIF for GitHub code scanning ([formats](#output-formats))
 - [ ] Markdown and HTML reports
 - [x] End-to-end demo in CI against a deliberately vulnerable application ([below](#demo-on-real-scanner-output))
 - [ ] Read non-SARIF formats, starting with Sonatype Lifecycle (Nexus IQ) policy reports
@@ -151,6 +152,8 @@ Options:
 | `--kev FILE` | CISA Known Exploited Vulnerabilities catalog (JSON). |
 | `--epss FILE` | FIRST EPSS scores (CSV, gzipped or not). |
 | `--epss-threshold N` | EPSS score from 0 to 1 at which priority is raised. Default 0.1. |
+| `--format FORMAT` | `text` (default), `json` or `sarif`. See [output formats](#output-formats). |
+| `--output FILE` | Write the report to `FILE` instead of standard output. An existing file is replaced, and only once all input has been read. |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
 | `-h`, `--help` | Show help. |
 | `--` | Treat every following argument as a file name. |
@@ -181,6 +184,81 @@ Order within each level: known exploited (KEV) first, ransomware-related before 
 
 Text4Shell (CVE-2022-42889) has a higher CVSS score than Spring4Shell (CVE-2022-22965), but
 only Spring4Shell is known to be exploited, so it comes first.
+
+## Output formats
+
+`--format` chooses who the report is for. All three carry the same ranking.
+
+| Format | For | Notes |
+|---|---|---|
+| `text` | people | The default, shown above. Long messages are cut to one line. |
+| `json` | scripts, dashboards | Everything the text shows, untruncated, plus KEV dates, EPSS percentiles and each merged report. |
+| `sarif` | GitHub code scanning, IDEs, anything that reads SARIF | One SARIF 2.1.0 file with each issue once, labelled by its priority. |
+
+Exit codes: 0 report written, 2 usage error, 3 an input file could not be read, 4 the report
+could not be written.
+
+### JSON
+
+The layout is versioned by the `format` field (`fix-first/1`); within a version, fields are
+only added, never renamed or removed.
+
+```text
+{
+  "format": "fix-first/1",
+  "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
+               "raised", "duplicatesMerged", "suppressed" },
+  "intel":   { "kev": {"version", "cves"} or null,
+               "epss": {"scoreDate", "cves", "threshold"} or null },
+  "findings": [ {
+      "rank", "priority", "severity", "score", "raised",
+      "tool", "ruleId", "message", "location": {"uri", "line"},
+      "cves", "cwes",
+      "kev":  {"cve", "dateAdded", "dueDate", "ransomware"} or null,
+      "epss": {"cve", "score", "percentile"} or null,
+      "reasons", "reportedBy",
+      "duplicates": [ {"tool", "ruleId", "severity", "score", "message", "location"} ]
+  } ],
+  "suppressed": [ ... ]   (only with --include-suppressed)
+}
+```
+
+`priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
+the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
+none.
+
+For example, the known-exploited dependency findings with their KEV due dates:
+
+```bash
+jq -r '.findings[] | select(.kev) | "\(.kev.dueDate)  \(.cves[0])  \(.location.uri)"' report.json
+```
+
+### SARIF
+
+```bash
+java -jar fix-first.jar --kev ... --epss ... --format sarif --output fix-first.sarif *.sarif
+```
+
+The file can be uploaded to GitHub code scanning with the `github/codeql-action/upload-sarif`
+action, instead of uploading each scanner's file:
+
+- **Severity follows the priority.** GitHub labels an alert critical, high, medium or low by
+  the rule's `security-severity`. fix-first writes its priority there, so a HIGH finding
+  raised because it is in KEV shows as critical. The scanner's score is kept when it falls in
+  the same band, otherwise the middle of the band is used (9.5, 8.0, 5.5, 2.0).
+- **One rule per priority.** GitHub reads the severity from the rule, so when findings of the
+  same rule end up with different priorities, the rule is split: `sqli/high`, `sqli/medium`.
+- **Stable identity.** Each result has a `fixFirst/v1` fingerprint: for a dependency, the
+  CVEs, package, version and manifest file name; otherwise the tool, rule, file and line.
+  The same vulnerability keeps its fingerprint when another scanner reports it next time.
+- **Why, in the message.** The scanner's message is followed by fix-first's verdict, for
+  example `fix-first: critical (raised from high). In CISA KEV since 2023-03-10. Reported by
+  Trivy, osv-scanner, grype.` The full ranking data is in each result's `properties`, in the
+  JSON report's layout.
+- CWEs become `external/cwe/cwe-89` tags, which GitHub shows. Suppressed findings are left
+  out unless `--include-suppressed` is given; then they carry a SARIF `suppressions` entry.
+
+fix-first reads its own SARIF too, so a ranked report can be fed back in with other scans.
 
 ## Demo on real scanner output
 
@@ -341,9 +419,13 @@ build third-party code:
 
 - Input size and JSON nesting depth are capped, to avoid resource exhaustion.
 - Malformed input fails with a clear error and a non-zero exit code, never a partial report.
+  With `--output`, the file is only opened once all input has been read, so a failed run
+  leaves the previous report in place.
 - Every printed field (message, rule id, tool name, path) is stripped of control characters
   and Unicode format characters, so a crafted finding cannot inject terminal escape sequences,
-  fake report lines, or bidirectional "Trojan Source" overrides.
+  fake report lines, or bidirectional "Trojan Source" overrides. JSON and SARIF output keep
+  the values as the scanners gave them, escaped as JSON requires: they are data, and the
+  program that displays them decides how.
 - KEV and EPSS files are treated the same way: size-capped, and for gzipped EPSS files the
   decompressed size is capped too, so a small file cannot expand into gigabytes (a
   "decompression bomb"). Rows with malformed CVE ids or out-of-range scores are skipped.

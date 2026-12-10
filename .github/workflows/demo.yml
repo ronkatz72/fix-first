@@ -2,7 +2,8 @@ name: Demo
 
 # Runs three real scanners on a pinned commit of OWASP WebGoat, a deliberately vulnerable
 # Java application, and ranks their SARIF output with fix-first and today's CISA KEV and EPSS
-# data. The report is shown on the run's summary page; the SARIF files are kept as an artifact.
+# data. The report is shown on the run's summary page; the scanners' SARIF files and the report
+# as JSON and SARIF are kept as an artifact.
 #
 # Separate from CI: it depends on outside services (the scanners' rule and vulnerability
 # databases, the KEV and EPSS feeds), so it runs weekly and on demand, and on pull requests
@@ -179,14 +180,18 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/sarif"
-          "$GITHUB_WORKSPACE/fix-first.sh" semgrep.sarif trivy.sarif osv-scanner.sarif grype.sarif gitleaks.sarif \
-            | tee "$RUNNER_TEMP/report.txt"
+          scans=(semgrep.sarif trivy.sarif osv-scanner.sarif grype.sarif gitleaks.sarif)
+          "$GITHUB_WORKSPACE/fix-first.sh" "${scans[@]}" | tee "$RUNNER_TEMP/report.txt"
+          # The same report for other tools. The data files were cached by the first run.
+          "$GITHUB_WORKSPACE/fix-first.sh" --format json --output fix-first.json "${scans[@]}"
+          "$GITHUB_WORKSPACE/fix-first.sh" --format sarif --output fix-first.sarif "${scans[@]}"
           {
             echo "## fix-first on OWASP WebGoat"
             echo
             echo "Semgrep ${SEMGREP_VERSION} (\`p/java\` rules), Trivy ${TRIVY_VERSION}, OSV-Scanner ${OSV_SCANNER_VERSION}, Grype ${GRYPE_VERSION} and Gitleaks ${GITLEAKS_VERSION} on"
             echo "[WebGoat at ${WEBGOAT_COMMIT:0:7}](https://github.com/WebGoat/WebGoat/tree/${WEBGOAT_COMMIT}),"
-            echo "ranked with today's CISA KEV catalog and EPSS scores. The SARIF files are attached to this run."
+            echo "ranked with today's CISA KEV catalog and EPSS scores. The scanners' SARIF files and"
+            echo "the report as JSON and as SARIF (\`fix-first.json\`, \`fix-first.sarif\`) are attached to this run."
             echo
             echo '```'
             cat "$RUNNER_TEMP/report.txt"

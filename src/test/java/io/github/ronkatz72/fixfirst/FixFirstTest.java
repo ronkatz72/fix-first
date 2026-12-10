@@ -1,5 +1,7 @@
 package io.github.ronkatz72.fixfirst;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -166,6 +168,61 @@ class FixFirstTest {
         assertEquals(1, reportedBy.stream().filter(l -> !l.contains("grype")).count(), report);
         assertTrue(report.contains("3 duplicate reports merged"), report);
         assertTrue(report.startsWith("5 findings:"), report);
+    }
+
+    @Test
+    void writesJsonToStandardOutput() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--kev", intel("kev.json"),
+                fixture("trivy.sarif"), fixture("osv-scanner.sarif")));
+        JsonNode root = new ObjectMapper().readTree(out.toByteArray());
+        assertEquals("fix-first/1", root.get("format").asText());
+        assertEquals(4, root.get("findings").size());
+        assertEquals("2026.12.08", root.get("intel").get("kev").get("version").asText());
+        assertTrue(root.get("intel").get("epss").isNull());
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void writesSarifToAFile(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        assertEquals(FixFirst.EXIT_OK, run("--format=SARIF", "--output", report.toString(),
+                fixture("semgrep.sarif"), fixture("trivy.sarif")));
+        assertEquals(0, out.size(), "nothing on standard output when writing to a file");
+
+        JsonNode root = new ObjectMapper().readTree(Files.readAllBytes(report));
+        assertEquals("fix-first", root.get("runs").get(0).get("tool").get("driver").get("name").asText());
+        // And fix-first can read its own output.
+        assertEquals(FixFirst.EXIT_OK, run(report.toString()));
+    }
+
+    @Test
+    void replacesAnExistingOutputFile(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("report.txt");
+        Files.writeString(report, "x".repeat(100_000));
+        assertEquals(FixFirst.EXIT_OK, run("--output", report.toString(), fixture("semgrep.sarif")));
+        assertTrue(Files.readString(report, StandardCharsets.UTF_8).contains("findings:"));
+        assertFalse(Files.readString(report, StandardCharsets.UTF_8).contains("xxx"));
+    }
+
+    @Test
+    void anUnknownFormatIsAUsageError() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--format", "xml", fixture("semgrep.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .startsWith("error: --format must be text, json or sarif, was: xml"));
+    }
+
+    @Test
+    void anOutputThatCannotBeWrittenIsAnOutputError(@TempDir Path dir) throws Exception {
+        assertEquals(FixFirst.EXIT_OUTPUT_ERROR, run("--output", dir.toString(), fixture("semgrep.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: cannot write "));
+    }
+
+    @Test
+    void helpDescribesTheOutputOptions() {
+        assertEquals(FixFirst.EXIT_OK, run("--help"));
+        String help = out.toString(StandardCharsets.UTF_8);
+        assertTrue(help.contains("--format FORMAT"), help);
+        assertTrue(help.contains("--output FILE"), help);
     }
 
     private static int count(String text, String part) {
