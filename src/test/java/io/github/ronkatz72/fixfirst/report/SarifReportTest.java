@@ -184,4 +184,16 @@ class SarifReportTest {
         assertTrue(help.startsWith("Rule sqli of Semgrep OSS, ranked by fix-first."), help);
         assertTrue(help.contains("#how-priority-is-decided"), help);
     }
+
+    @Test
+    void explainsAFindingThatWasNotRaisedButHasAReason() {
+        // Critical already, and in KEV: a reason, but nothing was raised.
+        Finding f = new Finding("Trivy", "CVE-2021-44228", Severity.CRITICAL, 10.0, "Package: log4j-core",
+                new Location("pom.xml", 24), Set.of(), Set.of("CVE-2021-44228"), false);
+        RankedFinding r = new RankedFinding(f, Severity.CRITICAL, null, null, null, null,
+                List.of("in CISA KEV since 2021-12-10, used in ransomware campaigns"));
+
+        assertEquals("Package: log4j-core\n\nfix-first: critical. In CISA KEV since 2021-12-10,"
+                + " used in ransomware campaigns. Found by Trivy.", SarifReport.message(r));
+    }
 }

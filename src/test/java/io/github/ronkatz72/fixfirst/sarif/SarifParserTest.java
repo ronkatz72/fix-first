@@ -351,4 +351,12 @@ class SarifParserTest {
                   "results":[{"ruleId":"sqli","message":{"text":"SQL injection; unlike CWE-79, this reaches the database"}}]}]}""");
         assertEquals(Set.of("CWE-89"), f.cwes());
     }
+
+    @Test
+    void readsTheCweFromTheMessageWhenNothingElseNamesOne() throws SarifParseException {
+        Finding f = only("""
+                {"runs":[{"tool":{"driver":{"name":"scanner","rules":[{"id":"sqli"}]}},
+                  "results":[{"ruleId":"sqli","message":{"text":"SQL injection (CWE-89) in the order query"}}]}]}""");
+        assertEquals(Set.of("CWE-89"), f.cwes());
+    }
 }
