@@ -89,6 +89,21 @@ The attestation is signed with Sigstore and records the commit and the workflow 
 built the jar. With the jar downloaded, set `FIX_FIRST_JAR` to its path to use the wrapper
 scripts below without building.
 
+From version 0.2.0 the build is reproducible: every file in the jar carries a fixed time set
+in `pom.xml` instead of the build time, so building a release's tag gives the same bytes. You
+can rebuild a release yourself and compare, without trusting GitHub at all:
+
+```bash
+git clone https://github.com/ronkatz72/fix-first.git && cd fix-first
+git checkout v0.2.0
+./mvnw package -DskipTests
+sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
+```
+
+Use Java 21, as the release does (Eclipse Temurin); another compiler version can produce
+different class files. CI builds every commit twice and checks that the jars are identical.
+Version 0.1.0 was built before this and cannot be reproduced byte for byte.
+
 ### Building and running
 
 Requires Java 21. Maven does not need to be installed: the Maven wrapper in the repository

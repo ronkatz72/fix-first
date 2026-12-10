@@ -35,6 +35,19 @@ jobs:
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
+      # A second build of the same commit must give a byte-identical jar, so anyone can
+      # rebuild a release from its tag and compare the SHA-256 with SHA256SUMS.
+      - name: Check that the build is reproducible
+        run: |
+          set -euo pipefail
+          first=$(sha256sum target/fix-first.jar | cut -d' ' -f1)
+          sleep 2   # a build that used the clock would now give different timestamps
+          ./mvnw --batch-mode --no-transfer-progress --quiet clean package -DskipTests
+          second=$(sha256sum target/fix-first.jar | cut -d' ' -f1)
+          echo "first build:  $first"
+          echo "second build: $second"
+          [ "$first" = "$second" ]
+
       # The fat jar merges the Jackson NOTICE files and keeps one copy of their identical
       # LICENSE; check that nothing was lost.
       - name: Check license files in the jar

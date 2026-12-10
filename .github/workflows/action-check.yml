@@ -1,0 +1,75 @@
+name: Action check
+
+# The GitHub Action as users run it: it downloads the release jar, verifies its build
+# attestation and ranks a sample scan with today's KEV and EPSS data.
+#
+# CI tests the action with a locally built jar; only this workflow covers the download and
+# the attestation check. It depends on GitHub Releases, Sigstore and the data feeds, so it
+# runs when a change can affect that path, weekly to catch changes outside this repository
+# (a new gh version, an API change), and on demand. Not on every pull request.
+
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - fix-first.sh
+      - .github/workflows/release.yml
+      - .github/workflows/action-check.yml
+  schedule:
+    - cron: "23 6 * * 3"
+  workflow_dispatch:
+
+# No permissions at all, the strictest token a workflow can have: if the attestation check
+# passes here, it passes with any workflow token.
+permissions: {}
+
+concurrency:
+  group: action-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  action-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A pull request that prepares the next release sets a version not published yet; the
+      # job then has nothing to download and says so instead of failing.
+      - name: Is the action's version released?
+        id: released
+        run: |
+          set -euo pipefail
+          version=$(sed -n '/^  version:/,/^  [a-z]/s/^    default: "\(.*\)"$/\1/p' action.yml)
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/v$version" >/dev/null; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::v$version is not released yet; skipping the download test"
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run the action
+        if: steps.released.outputs.released == 'true'
+        uses: ./
+        with:
+          format: text
+          output: report.txt
+          sarif: src/test/resources/sarif/trivy.sarif
+
+      # Only the report's first line is checked: what it ranks depends on today's live feeds,
+      # and a feed outage must not fail a job that tests the download and the verification.
+      - name: Check the report
+        if: steps.released.outputs.released == 'true'
+        run: |
+          cat report.txt
+          grep -Eq '^[0-9]+ findings?:' report.txt
