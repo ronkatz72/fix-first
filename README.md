@@ -425,6 +425,9 @@ build third-party code:
 
 - Input size and JSON nesting depth are capped, to avoid resource exhaustion.
 - Malformed input fails with a clear error and a non-zero exit code, never a partial report.
+  That includes a file that is valid JSON but malformed inside (a run or result that is not
+  an object, `results` that is not an array): read as "no findings", it would make a scan
+  look clean. One bad file stops the whole run, so a scanner's results are never left out.
   With `--output`, the file is only opened once all input has been read, so a failed run
   leaves the previous report in place.
 - Every printed field (message, rule id, tool name, path) is stripped of control characters

@@ -274,4 +274,45 @@ class SarifParserTest {
         Files.writeString(file, "{\"version\":\"2.1.0\",\"runs\":[]}");
         assertTrue(parser.parse(file).isEmpty());
     }
+
+    private SarifParseException rejects(String json) {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        return assertThrows(SarifParseException.class,
+                () -> parser.parse(new ByteArrayInputStream(bytes), "scan.sarif"));
+    }
+
+    @Test
+    void rejectsAnEmptyFile() {
+        assertEquals("scan.sarif is empty", rejects("").getMessage());
+        assertEquals("scan.sarif is empty", rejects("  \n ").getMessage());
+    }
+
+    @Test
+    void rejectsResultsThatAreNotAnArray() {
+        // Silently reading this as "no findings" would make the scan look clean.
+        SarifParseException e = rejects("{\"runs\":[{\"tool\":{\"driver\":{\"name\":\"x\"}},\"results\":\"nope\"}]}");
+        assertEquals("scan.sarif, run 1: \"results\" is not an array", e.getMessage());
+    }
+
+    @Test
+    void rejectsRunsAndResultsThatAreNotObjects() {
+        assertEquals("scan.sarif, run 2 is not a JSON object",
+                rejects("{\"runs\":[{\"results\":[]}, 42]}").getMessage());
+        assertEquals("scan.sarif, run 1, result 2 is not a JSON object",
+                rejects("{\"runs\":[{\"results\":[{\"ruleId\":\"a\"}, \"b\"]}]}").getMessage());
+    }
+
+    @Test
+    void acceptsRunsWithoutResults() throws SarifParseException {
+        // Valid SARIF: absent or null results mean the tool reported none.
+        byte[] json = "{\"runs\":[{\"tool\":{\"driver\":{\"name\":\"x\"}}}, {\"results\":null}]}"
+                .getBytes(StandardCharsets.UTF_8);
+        assertTrue(parser.parse(new ByteArrayInputStream(json), "scan.sarif").isEmpty());
+    }
+
+    @Test
+    void namesAFixFirstJsonReportForWhatItIs() {
+        assertEquals("scan.sarif is a fix-first JSON report, not scanner output in SARIF",
+                rejects("{\"format\":\"fix-first/1\",\"summary\":{},\"findings\":[]}").getMessage());
+    }
 }
