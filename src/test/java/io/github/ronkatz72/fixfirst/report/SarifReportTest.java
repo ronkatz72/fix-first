@@ -172,4 +172,16 @@ class SarifReportTest {
         assertFalse(driver.has("semanticVersion"), driver.toString());
         assertFalse(driver.has("version"), driver.toString());
     }
+
+    @Test
+    void namesTheScannerInEveryMessageAndExplainsTheSeverityInTheRuleHelp() throws Exception {
+        JsonNode run = run(List.of(code("sqli", Severity.HIGH, false)), false);
+
+        String message = run.get("results").get(0).get("message").get("text").asText();
+        assertTrue(message.endsWith("fix-first: high. Found by Semgrep OSS."), message);
+
+        String help = run.get("tool").get("driver").get("rules").get(0).get("help").get("text").asText();
+        assertTrue(help.startsWith("Rule sqli of Semgrep OSS, ranked by fix-first."), help);
+        assertTrue(help.contains("#how-priority-is-decided"), help);
+    }
 }
