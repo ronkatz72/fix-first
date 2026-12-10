@@ -106,8 +106,8 @@ jobs:
             echo "released=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Windows runners convert text files to CRLF on checkout. From 0.3.0 .gitattributes keeps
-      # the files that go into the jar at LF; 0.2.0 predates that, so turn the conversion off.
+      # Windows runners convert text files to CRLF on checkout. .gitattributes keeps the files
+      # that go into the jar at LF; this makes sure of it, as the README tells users to.
       - name: Keep line endings as committed
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false

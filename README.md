@@ -82,7 +82,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```bash
-gh attestation verify fix-first-0.2.0.jar --repo ronkatz72/fix-first \
+gh attestation verify fix-first-0.2.1.jar --repo ronkatz72/fix-first \
     --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
@@ -90,33 +90,34 @@ The attestation is signed with Sigstore and records the commit and the workflow 
 built the jar. With the jar downloaded, set `FIX_FIRST_JAR` to its path to use the wrapper
 scripts below without building.
 
-From version 0.2.0 the build is reproducible: every file in the jar carries a fixed time set
+From version 0.2.1 the build is reproducible: every file in the jar carries a fixed time set
 in `pom.xml` instead of the build time, so building a release's tag gives the same bytes. You
 can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
-git checkout v0.2.0
+git checkout v0.2.1
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
 ```powershell
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
-git checkout v0.2.0
+git checkout v0.2.1
 .\mvnw.cmd package -DskipTests
 Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 ```
 
 Use Java 21, as the release does (Eclipse Temurin); another compiler version can produce
-different class files. `-c core.autocrlf=false` matters on Windows, where Git otherwise
-converts text files to CRLF: `pom.xml` and the OWASP data file are copied into the jar, so
-their line endings change its bytes. From version 0.3.0, `.gitattributes` keeps those files
-at LF and the option is not needed.
+different class files. On Windows two things could change the jar's bytes, and both are
+handled: Git converts text files to CRLF on checkout, so `.gitattributes` keeps the data
+files copied into the jar at LF (`-c core.autocrlf=false` makes sure of it); and Maven
+writes `pom.properties` with the platform's line endings, so the jar leaves it out.
 
 CI builds every commit twice and checks that the jars are identical, and the
 [Action check](.github/workflows/action-check.yml) workflow rebuilds the current release from
 its tag every week, on Linux and on Windows, and compares it with SHA256SUMS. Version 0.1.0
-was built before all this and cannot be reproduced byte for byte.
+cannot be reproduced byte for byte, and 0.2.0 only on Linux and macOS: on Windows its
+`pom.properties` comes out with CRLF line endings, which 0.2.1 fixes.
 
 ### Building and running
 
@@ -243,7 +244,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.2.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.2.1
   with:
     sarif: |
       semgrep.sarif

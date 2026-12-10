@@ -8,5 +8,4 @@ mvnw text eol=lf
 
 # Files copied into the jar byte for byte: LF everywhere, so a build on Windows (where Git
 # converts text to CRLF by default) gives the same jar as the release.
-pom.xml text eol=lf
 src/main/resources/** text eol=lf
