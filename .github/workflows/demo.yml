@@ -78,6 +78,7 @@ jobs:
           done
           exit 1
 
+      # Semgrep is not installed here: it runs from its Docker image, pinned by digest, below.
       - name: Install Trivy, OSV-Scanner and Gitleaks
         run: |
           set -euo pipefail
