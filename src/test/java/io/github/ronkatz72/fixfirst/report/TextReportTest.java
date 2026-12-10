@@ -200,4 +200,24 @@ class TextReportTest {
         ReportFormat.named("TEXT").orElseThrow().write(ranked, ReportContext.withoutIntel(false), bytes);
         assertEquals(render(findings, false), bytes.toString(StandardCharsets.UTF_8));
     }
+
+    @Test
+    void showsOwaspCategoriesAndCountsThem() {
+        Finding sqli = new Finding("Semgrep OSS", "sqli", Severity.HIGH, null, "SQL injection",
+                new Location("src/A.java", 3), Set.of("CWE-89"), Set.of(), false);
+        Finding xss = new Finding("Semgrep OSS", "xss", Severity.MEDIUM, null, "XSS",
+                new Location("src/B.java", 5), Set.of("CWE-79"), Set.of(), false);
+        Finding other = new Finding("Semgrep OSS", "other", Severity.LOW, null, "no CWE",
+                new Location("src/C.java", 7), Set.of(), Set.of(), false);
+        String out = render(List.of(sqli, xss, other), false);
+        assertTrue(out.contains("OWASP Top 10:2025: A05 2, none 1"), out);
+        assertTrue(out.contains("CWE-89  A05:2025 Injection"), out);
+    }
+
+    @Test
+    void noOwaspLineWhenNoFindingHasACategory() {
+        Finding other = new Finding("Semgrep OSS", "other", Severity.LOW, null, "no CWE",
+                new Location("src/C.java", 7), Set.of(), Set.of(), false);
+        assertFalse(render(List.of(other), false).contains("OWASP"));
+    }
 }

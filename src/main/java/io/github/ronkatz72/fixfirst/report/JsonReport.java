@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
+import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
 import java.io.IOException;
@@ -93,6 +94,19 @@ public final class JsonReport implements ReportFormat {
         summary.put("raised", active.stream().filter(RankedFinding::raised).count());
         summary.put("duplicatesMerged", active.stream().mapToInt(r -> r.duplicates().size()).sum());
         summary.put("suppressed", suppressed);
+        // Every category, zero included, so a dashboard always finds all ten keys. A finding in
+        // two categories counts in both; "none" counts findings in no category.
+        ObjectNode owasp = summary.putObject("owaspTop10");
+        OwaspTop10.all().forEach(c -> owasp.put(c.code(), 0));
+        int none = 0;
+        for (RankedFinding r : active) {
+            List<OwaspTop10.Category> categories = OwaspTop10.of(r);
+            if (categories.isEmpty()) {
+                none++;
+            }
+            categories.forEach(c -> owasp.put(c.code(), owasp.get(c.code()).asInt() + 1));
+        }
+        owasp.put("none", none);
         return summary;
     }
 
@@ -130,6 +144,10 @@ public final class JsonReport implements ReportFormat {
         node.set("location", location(f));
         node.set("cves", strings(new TreeSet<>(f.cves())));
         node.set("cwes", strings(new TreeSet<>(f.cwes())));
+        ArrayNode owasp = node.putArray("owaspTop10");
+        for (OwaspTop10.Category c : OwaspTop10.of(r)) {
+            owasp.addObject().put("id", c.code()).put("name", c.name());
+        }
         node.set("kev", kev(r.kev()));
         node.set("epss", epss(r));
         node.set("reasons", strings(r.reasons()));

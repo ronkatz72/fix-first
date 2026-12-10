@@ -77,10 +77,11 @@ class SarifReportTest {
     }
 
     @Test
-    void tagsCwesTheWayGithubShowsThem() throws Exception {
+    void tagsCwesTheWayGithubShowsThemAndTheOwaspCategory() throws Exception {
         JsonNode rule = run(List.of(code("sqli", Severity.HIGH, false)), false)
                 .get("tool").get("driver").get("rules").get(0);
-        assertEquals("[\"security\",\"external/cwe/cwe-89\"]", rule.get("properties").get("tags").toString());
+        assertEquals("[\"security\",\"external/cwe/cwe-89\",\"owasp/A05:2025\"]",
+                rule.get("properties").get("tags").toString());
     }
 
     @Test

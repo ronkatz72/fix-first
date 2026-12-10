@@ -4,6 +4,7 @@ import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
+import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
@@ -16,6 +17,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
@@ -84,6 +86,10 @@ public final class TextReport implements ReportFormat {
             out.printf("%d duplicate %s merged: the same issue reported by more than one tool is listed once%n",
                     duplicates, duplicates == 1 ? "report" : "reports");
         }
+        String owasp = owaspSummary(active);
+        if (!owasp.isEmpty()) {
+            out.println(owasp);
+        }
         if (!intelSummary.isEmpty()) {
             long inKev = active.stream().filter(RankedFinding::inKev).count();
             long raised = active.stream().filter(RankedFinding::raised).count();
@@ -132,6 +138,8 @@ public final class TextReport implements ReportFormat {
             String top = topShare(r.epssPercentile());
             tags.add("EPSS " + epssScore(r.epss()) + (top.isEmpty() ? "" : " (" + top + ")"));
         }
+        // Last: a label for grouping, after the data the ranking is based on.
+        OwaspTop10.of(r).forEach(c -> tags.add(c.toString()));
         if (!tags.isEmpty()) {
             out.printf("     %s%n", String.join("  ", tags));
         }
@@ -143,6 +151,32 @@ public final class TextReport implements ReportFormat {
             out.printf("     why: %s%s%n", from, String.join("; ", r.reasons()));
         }
         out.printf("     %s%n", oneLine(f.message()));
+    }
+
+    /**
+     * How many findings fall in each OWASP Top 10:2025 category, for example
+     * "OWASP Top 10:2025: A01 2, A05 4, none 3". A finding in two categories counts in both.
+     * Empty when no finding has a category.
+     */
+    static String owaspSummary(List<RankedFinding> active) {
+        Map<String, Integer> counts = new TreeMap<>();
+        int none = 0;
+        for (RankedFinding r : active) {
+            List<OwaspTop10.Category> categories = OwaspTop10.of(r);
+            if (categories.isEmpty()) {
+                none++;
+            }
+            categories.forEach(c -> counts.merge(c.id(), 1, Integer::sum));
+        }
+        if (counts.isEmpty()) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>();
+        counts.forEach((id, n) -> parts.add(id + " " + n));
+        if (none > 0) {
+            parts.add("none " + none);
+        }
+        return "OWASP Top 10:2025: " + String.join(", ", parts);
     }
 
     /** See {@link EpssScores#format(double)}. */

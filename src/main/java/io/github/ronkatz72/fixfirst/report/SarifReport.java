@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
+import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
 import java.io.IOException;
@@ -135,6 +136,10 @@ public final class SarifReport implements ReportFormat {
         for (String cwe : new TreeSet<>(f.cwes())) {
             // GitHub shows CWEs written this way, as CodeQL writes them.
             tags.add("external/cwe/cwe-" + cwe.substring(cwe.indexOf('-') + 1));
+        }
+        for (OwaspTop10.Category c : OwaspTop10.of(r)) {
+            // Filterable in code scanning as tag:owasp/A05:2025.
+            tags.add("owasp/" + c.code());
         }
         return rule;
     }
