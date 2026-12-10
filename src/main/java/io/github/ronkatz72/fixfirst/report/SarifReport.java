@@ -126,6 +126,8 @@ public final class SarifReport implements ReportFormat {
         ObjectNode rule = NODES.objectNode();
         rule.put("id", id);
         rule.putObject("shortDescription").put("text", f.ruleId().isEmpty() ? f.tool() : f.ruleId());
+        // Shown as the alert's rule help, which is otherwise "No rule help available".
+        rule.putObject("help").put("text", help(r));
         ObjectNode properties = rule.putObject("properties");
         securitySeverity(r).ifPresent(s -> properties.put("security-severity", s));
         ArrayNode tags = properties.putArray("tags");
@@ -164,6 +166,16 @@ public final class SarifReport implements ReportFormat {
         return result;
     }
 
+    /** Where the rule comes from and how fix-first set the alert's severity. */
+    static String help(RankedFinding r) {
+        Finding f = r.finding();
+        return "Rule " + (f.ruleId().isEmpty() ? "(none)" : f.ruleId()) + " of " + f.tool() + ", ranked by fix-first.\n\n"
+                + "The severity is fix-first's priority, not the scanner's: a vulnerability known to be exploited"
+                + " (in the CISA KEV catalog) is critical, and one with a high exploit probability (EPSS) is"
+                + " raised one level. Each alert's message says why it has its severity.\n\n"
+                + "How priority is decided: " + INFORMATION_URI + "#how-priority-is-decided";
+    }
+
     /** The scanner's message, then why this priority and who reported it. */
     static String message(RankedFinding r) {
         Finding f = r.finding();
@@ -176,9 +188,9 @@ public final class SarifReport implements ReportFormat {
         for (String reason : r.reasons()) {
             text.append(' ').append(Character.toUpperCase(reason.charAt(0))).append(reason.substring(1)).append('.');
         }
-        if (!r.duplicates().isEmpty()) {
-            text.append(" Reported by ").append(String.join(", ", r.tools())).append('.');
-        }
+        // Code scanning shows every alert as "detected by fix-first", so name the scanner.
+        text.append(r.duplicates().isEmpty() ? " Found by " : " Reported by ")
+                .append(String.join(", ", r.tools())).append('.');
         return text.toString();
     }
 

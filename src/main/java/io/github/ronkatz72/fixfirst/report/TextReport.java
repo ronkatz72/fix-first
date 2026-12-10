@@ -1,6 +1,7 @@
 package io.github.ronkatz72.fixfirst.report;
 
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
+import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
@@ -144,19 +145,9 @@ public final class TextReport implements ReportFormat {
         out.printf("     %s%n", oneLine(f.message()));
     }
 
-    /**
-     * Formats an EPSS probability with three decimals. Values that would round to 1.000 or
-     * 0.000 without being exactly 1 or 0 are shown as "&gt;0.999" and "&lt;0.001": EPSS is a
-     * probability, and "1.000" would read as certainty.
-     */
+    /** See {@link EpssScores#format(double)}. */
     static String epssScore(double epss) {
-        if (epss > 0.999 && epss < 1.0) {
-            return ">0.999";
-        }
-        if (epss > 0.0 && epss < 0.001) {
-            return "<0.001";
-        }
-        return String.format(Locale.ROOT, "%.3f", epss);
+        return EpssScores.format(epss);
     }
 
     /**

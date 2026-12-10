@@ -121,8 +121,8 @@ public final class Prioritizer {
             // Only a reason when it changes something. For a finding that is already critical
             // the score still orders it among other criticals and is shown, but is not a "why".
             priority = raise(finding.severity());
-            reasons.add(String.format(Locale.ROOT, "EPSS %.3f is at or above the %s threshold",
-                    maxEpss, BigDecimal.valueOf(epssThreshold).stripTrailingZeros().toPlainString()));
+            reasons.add(String.format(Locale.ROOT, "EPSS %s is at or above the %s threshold",
+                    EpssScores.format(maxEpss), BigDecimal.valueOf(epssThreshold).stripTrailingZeros().toPlainString()));
         }
 
         return new RankedFinding(finding, priority, kevEntry, epssCve, maxEpss, percentile, reasons);

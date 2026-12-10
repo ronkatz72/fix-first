@@ -42,7 +42,7 @@ Active development. What works today:
 
 - [x] Read SARIF from any scanner (see [tested scanners](#tested-scanners))
 - [x] Normalize severity across tools (SARIF `level` and the numeric `security-severity` score)
-- [x] Extract CWE and CVE identifiers from rule ids, tags and messages
+- [x] Extract CWE and CVE identifiers from rule ids and tags, and from messages when those name none
 - [x] Respect scanner suppressions (inline ignores, baselines, skip annotations)
 - [x] Rank leaked secrets by credential type when the scanner gives no severity
 - [x] Merge several scans into one ranked list
@@ -256,6 +256,9 @@ action, instead of uploading each scanner's file:
   example `fix-first: critical (raised from high). In CISA KEV since 2023-03-10. Reported by
   Trivy, osv-scanner, grype.` The full ranking data is in each result's `properties`, in the
   JSON report's layout.
+- **The scanner is named.** Code scanning shows every alert as detected by fix-first, so
+  the message ends with `Found by Trivy.` (or `Reported by ...` for a merged finding), and
+  the rule help says which scanner's rule it is and how its severity was set.
 - CWEs become `external/cwe/cwe-89` tags, which GitHub shows. Suppressed findings are left
   out unless `--include-suppressed` is given; then they carry a SARIF `suppressions` entry.
 
@@ -327,6 +330,11 @@ ones are used in ransomware campaigns. fix-first turns severity into a **priorit
 
 Exploitation data only raises priority, never lowers it. The report says *why* a priority
 differs from the scanner's severity.
+
+"A CVE of the finding" means a CVE the finding is about: named in its rule id or tags, or,
+when those name none, in its message. A description that mentions other CVEs does not count:
+Trivy describes CVE-2021-45046 as an incomplete fix for CVE-2021-44228, and ranking it by
+Log4Shell's KEV entry and EPSS score would rank it by a different vulnerability.
 
 **Order within a priority level:**
 

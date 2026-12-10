@@ -60,6 +60,21 @@ public final class EpssScores {
     }
 
     /** No scores, for runs without EPSS data. */
+    /**
+     * Formats an EPSS probability with three decimals, for reports and reasons. Values that
+     * would round to 1.000 or 0.000 without being exactly 1 or 0 are shown as "&gt;0.999" and
+     * "&lt;0.001": EPSS is a probability, and "1.000" would read as certainty.
+     */
+    public static String format(double epss) {
+        if (epss > 0.999 && epss < 1.0) {
+            return ">0.999";
+        }
+        if (epss > 0.0 && epss < 0.001) {
+            return "<0.001";
+        }
+        return String.format(Locale.ROOT, "%.3f", epss);
+    }
+
     public static EpssScores empty() {
         return EMPTY;
     }

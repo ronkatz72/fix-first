@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads SARIF 2.1.0 documents and turns every result into a normalized {@link Finding}.
@@ -169,6 +170,10 @@ public final class SarifParser {
         return toolName;
     }
 
+    private static Set<String> firstNonEmpty(Set<String> preferred, Set<String> fallback) {
+        return preferred.isEmpty() ? fallback : preferred;
+    }
+
     private static void indexRule(JsonNode rule, Map<String, JsonNode> rulesById) {
         String id = text(rule.path("id"), null);
         if (id != null) {
@@ -221,11 +226,17 @@ public final class SarifParser {
             severity = Severity.fromSarifLevel(null);
         }
 
-        List<String> texts = new ArrayList<>(tags);
-        texts.add(ruleId);
-        texts.add(message);
-        texts.add(text(rule.path("name"), null));
-        texts.add(text(rule.path("shortDescription").path("text"), null));
+        // Identifiers come first from what names the finding: its tags, rule id and rule name.
+        // Free text (the message and the rule's description) is read only when those name
+        // none, because it often mentions other vulnerabilities: Trivy describes CVE-2021-45046
+        // as an incomplete fix for CVE-2021-44228, and taking both would rank the finding by the
+        // other CVE's KEV entry or EPSS score.
+        List<String> names = new ArrayList<>(tags);
+        names.add(ruleId);
+        names.add(text(rule.path("name"), null));
+        List<String> freeText = new ArrayList<>();
+        freeText.add(message);
+        freeText.add(text(rule.path("shortDescription").path("text"), null));
 
         return new Finding(
                 toolName,
@@ -234,8 +245,8 @@ public final class SarifParser {
                 score,
                 message,
                 location(result),
-                Identifiers.cwes(texts),
-                Identifiers.cves(texts),
+                firstNonEmpty(Identifiers.cwes(names), Identifiers.cwes(freeText)),
+                firstNonEmpty(Identifiers.cves(names), Identifiers.cves(freeText)),
                 isSuppressed(result));
     }
 

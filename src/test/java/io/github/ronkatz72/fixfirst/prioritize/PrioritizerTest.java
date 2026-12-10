@@ -7,10 +7,12 @@ import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -163,5 +165,16 @@ class PrioritizerTest {
         Finding f = finding("x", Severity.LOW, null);
         assertThrows(IllegalArgumentException.class, () -> new RankedFinding(
                 f, Severity.LOW, null, "CVE-2020-1234", epssScore, percentile, List.of()));
+    }
+
+    @Test
+    void writesAnEpssNearOneAsAbovePoint999InTheReason(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("epss.csv");
+        Files.writeString(file, "cve,epss,percentile\nCVE-2021-45105,0.99999,0.9999\n");
+        Prioritizer p = new Prioritizer(KevCatalog.empty(), EpssScores.load(file), Prioritizer.DEFAULT_EPSS_THRESHOLD);
+
+        RankedFinding r = p.rank(finding("CVE-2021-45105", Severity.HIGH, 8.6, "CVE-2021-45105"));
+
+        assertEquals(List.of("EPSS >0.999 is at or above the 0.1 threshold"), r.reasons());
     }
 }

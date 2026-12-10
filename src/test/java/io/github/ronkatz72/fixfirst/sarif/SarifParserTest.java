@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -314,5 +315,48 @@ class SarifParserTest {
     void namesAFixFirstJsonReportForWhatItIs() {
         assertEquals("scan.sarif is a fix-first JSON report, not scanner output in SARIF",
                 rejects("{\"format\":\"fix-first/1\",\"summary\":{},\"findings\":[]}").getMessage());
+    }
+
+    private Finding only(String json) throws SarifParseException {
+        List<Finding> findings = parser.parse(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "scan.sarif");
+        assertEquals(1, findings.size());
+        return findings.get(0);
+    }
+
+    @Test
+    void takesTheCveFromTheRuleIdNotFromOtherCvesTheMessageMentions() throws SarifParseException {
+        // Trivy's own text for CVE-2021-45046 mentions CVE-2021-44228; ranking it by that CVE's
+        // KEV entry or EPSS would be ranking it by another vulnerability.
+        Finding f = only("""
+                {"runs":[{"tool":{"driver":{"name":"Trivy","rules":[{"id":"CVE-2021-45046",
+                  "shortDescription":{"text":"log4j-core: incomplete fix for CVE-2021-44228"}}]}},
+                  "results":[{"ruleId":"CVE-2021-45046","message":{"text":"Package: org.apache.logging.log4j:log4j-core\\nInstalled Version: 2.14.1\\nVulnerability CVE-2021-45046\\nIt was found that the fix to address CVE-2021-44228 was incomplete"}}]}]}""");
+        assertEquals(Set.of("CVE-2021-45046"), f.cves());
+    }
+
+    @Test
+    void readsTheCveFromTheMessageWhenNothingElseNamesOne() throws SarifParseException {
+        Finding f = only("""
+                {"runs":[{"tool":{"driver":{"name":"osv-scanner"}},
+                  "results":[{"ruleId":"GHSA-jfh8-c2jp-5v3q","message":{"text":
+                  "Package 'org.apache.logging.log4j:log4j-core@2.14.1' is vulnerable to 'GHSA-jfh8-c2jp-5v3q' (also known as 'CVE-2021-44228')."}}]}]}""");
+        assertEquals(Set.of("CVE-2021-44228"), f.cves());
+    }
+
+    @Test
+    void takesCwesFromTagsNotFromTheMessage() throws SarifParseException {
+        Finding f = only("""
+                {"runs":[{"tool":{"driver":{"name":"Semgrep OSS","rules":[{"id":"sqli",
+                  "properties":{"tags":["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]}}]}},
+                  "results":[{"ruleId":"sqli","message":{"text":"SQL injection; unlike CWE-79, this reaches the database"}}]}]}""");
+        assertEquals(Set.of("CWE-89"), f.cwes());
+    }
+
+    @Test
+    void readsTheCweFromTheMessageWhenNothingElseNamesOne() throws SarifParseException {
+        Finding f = only("""
+                {"runs":[{"tool":{"driver":{"name":"scanner","rules":[{"id":"sqli"}]}},
+                  "results":[{"ruleId":"sqli","message":{"text":"SQL injection (CWE-89) in the order query"}}]}]}""");
+        assertEquals(Set.of("CWE-89"), f.cwes());
     }
 }
