@@ -5,3 +5,7 @@
 # The Maven wrapper: the POSIX script needs LF, the Windows batch file needs CRLF.
 mvnw text eol=lf
 *.cmd text eol=crlf
+
+# Files copied into the jar byte for byte: LF everywhere, so a build on Windows (where Git
+# converts text to CRLF by default) gives the same jar as the release.
+src/main/resources/** text eol=lf

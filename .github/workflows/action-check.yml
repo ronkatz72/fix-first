@@ -1,7 +1,8 @@
 name: Action check
 
 # The GitHub Action as users run it: it downloads the release jar, verifies its build
-# attestation and ranks a sample scan with today's KEV and EPSS data.
+# attestation and ranks a sample scan with today's KEV and EPSS data. And the release jar
+# rebuilt from its tag, on Linux and on Windows, must have the SHA-256 in SHA256SUMS.
 #
 # CI tests the action with a locally built jar; only this workflow covers the download and
 # the attestation check. It depends on GitHub Releases, Sigstore and the data feeds, so it
@@ -73,3 +74,97 @@ jobs:
         run: |
           cat report.txt
           grep -Eq '^[0-9]+ findings?:' report.txt
+
+  # Anyone can rebuild the release from its tag and get the same jar, so the published jar can
+  # be checked without trusting GitHub's build. This job does it on both operating systems.
+  rebuild-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions: {}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Which release?
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -n '/^  version:/,/^  [a-z]/s/^    default: "\(.*\)"$/\1/p' action.yml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/v$version" >/dev/null; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::v$version is not released yet; skipping the rebuild"
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Windows runners convert text files to CRLF on checkout. .gitattributes keeps the files
+      # that go into the jar at LF; this makes sure of it, as the README tells users to.
+      - name: Keep line endings as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.version.outputs.released == 'true'
+        with:
+          ref: v${{ steps.version.outputs.version }}
+          path: rebuild
+          persist-credentials: false
+
+      # The same JDK as the release workflow.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.version.outputs.released == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build the tag
+        if: steps.version.outputs.released == 'true'
+        working-directory: rebuild
+        run: |
+          set -euo pipefail
+          wrapper=./mvnw
+          [[ "$RUNNER_OS" == Windows ]] && wrapper=./mvnw.cmd
+          # Maven Central sometimes rate-limits shared runner IPs (HTTP 429): retry with a wait.
+          for attempt in 1 2 3; do
+            "$wrapper" --batch-mode --no-transfer-progress package -DskipTests && exit 0
+            [ "$attempt" -lt 3 ] && { echo "::warning::Maven failed, retrying in $((attempt * 60))s"; sleep $((attempt * 60)); }
+          done
+          exit 1
+
+      - name: Compare with the release
+        if: steps.version.outputs.released == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --max-time 60 --output SHA256SUMS \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/SHA256SUMS"
+          expected=$(awk -v f="fix-first-$VERSION.jar" '$2 == f { print $1 }' SHA256SUMS)
+          actual=$(sha256sum rebuild/target/fix-first.jar | cut -d' ' -f1)
+          echo "release: $expected"
+          echo "rebuilt: $actual"
+          if [[ -z "$expected" || "$expected" != "$actual" ]]; then
+            echo "::error::the jar rebuilt from v$VERSION differs from the release"
+            # Which entries differ, by CRC, to show the cause.
+            curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
+              --max-time 60 --output release.jar \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/fix-first-$VERSION.jar"
+            # Python, because Windows runners have no unzip: name, CRC, size, attributes, time.
+            list='import sys, zipfile
+          for i in zipfile.ZipFile(sys.argv[1]).infolist():
+              print(i.filename, format(i.CRC, "08x"), i.file_size, format(i.external_attr, "x"), i.date_time)'
+            py=$(command -v python3 || command -v python)
+            diff <("$py" -c "$list" release.jar) <("$py" -c "$list" rebuild/target/fix-first.jar) || true
+            exit 1
+          fi
+          echo "The jar rebuilt from v$VERSION on $RUNNER_OS is identical to the release."

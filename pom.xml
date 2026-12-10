@@ -6,7 +6,7 @@
 
     <groupId>io.github.ronkatz72</groupId>
     <artifactId>fix-first</artifactId>
-    <version>0.2.0</version>
+    <version>0.2.1</version>
     <packaging>jar</packaging>
 
     <name>fix-first</name>
@@ -77,6 +77,20 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.1</version>
+            </plugin>
+
+            <!-- No META-INF/maven/.../pom.xml and pom.properties in the jar: the version comes from
+                 the manifest, and Maven writes pom.properties with the platform's line endings,
+                 so a build on Windows would not give the same bytes as the release. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.1</version>
+                <configuration>
+                    <archive>
+                        <addMavenDescriptor>false</addMavenDescriptor>
+                    </archive>
+                </configuration>
             </plugin>
 
             <!-- Builds a single runnable jar: java -jar target/fix-first.jar -->
