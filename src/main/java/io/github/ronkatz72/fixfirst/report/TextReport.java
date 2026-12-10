@@ -6,7 +6,9 @@ import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -18,7 +20,7 @@ import java.util.regex.Pattern;
 /**
  * Plain-text report for the terminal: a summary, then the findings in the order to fix them.
  */
-public final class TextReport {
+public final class TextReport implements ReportFormat {
 
     private static final int MAX_MESSAGE = 100;
 
@@ -27,7 +29,19 @@ public final class TextReport {
 
     private static final Pattern DIGITS = Pattern.compile("\\d+");
 
-    private TextReport() {
+    /** Use {@link ReportFormat#named} or the static print methods. */
+    TextReport() {
+    }
+
+    /**
+     * Writes the report as {@link #print(List, PrintStream, boolean, String)} does. A
+     * PrintStream is used as it is, so its charset is the console's; any other stream gets UTF-8.
+     */
+    @Override
+    public void write(List<RankedFinding> ranked, ReportContext context, OutputStream out) {
+        PrintStream ps = out instanceof PrintStream p ? p : new PrintStream(out, false, StandardCharsets.UTF_8);
+        print(ranked, ps, context.includeSuppressed(), context.intelSummary());
+        ps.flush();
     }
 
     /** Prints findings ranked by severity alone, without exploitation data. */

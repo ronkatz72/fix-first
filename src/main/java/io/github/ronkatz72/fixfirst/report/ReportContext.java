@@ -1,0 +1,50 @@
+package io.github.ronkatz72.fixfirst.report;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * What a report needs besides the findings: the options that shape it and the exploitation
+ * data the ranking used.
+ *
+ * @param includeSuppressed also list findings the scanner marked as suppressed
+ * @param kev               the KEV catalog used, or null when none was given
+ * @param epss              the EPSS scores used, or null when none were given
+ */
+public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss) {
+
+    /** The CISA KEV catalog used: its version (may be empty) and how many CVEs it lists. */
+    public record Kev(String version, int cves) {
+    }
+
+    /** The EPSS scores used: their date (may be empty), how many CVEs, and the threshold. */
+    public record Epss(String scoreDate, int cves, double threshold) {
+    }
+
+    /** No exploitation data; suppressed findings only counted. */
+    public static ReportContext withoutIntel(boolean includeSuppressed) {
+        return new ReportContext(includeSuppressed, null, null);
+    }
+
+    /** One line naming the data used, or empty when there was none. */
+    public String intelSummary() {
+        List<String> parts = new ArrayList<>();
+        if (kev != null) {
+            parts.add(String.format(Locale.ROOT, "CISA KEV %s (%d CVEs)",
+                    kev.version().isEmpty() ? "catalog" : kev.version(), kev.cves()));
+        }
+        if (epss != null) {
+            parts.add(String.format(Locale.ROOT, "EPSS %s(%d CVEs, threshold %s)",
+                    epss.scoreDate().isEmpty() ? "" : epss.scoreDate() + " ", epss.cves(),
+                    threshold()));
+        }
+        return String.join(", ", parts);
+    }
+
+    /** The EPSS threshold as written by a person: 0.1, not 0.1000000. Empty without EPSS. */
+    public String threshold() {
+        return epss == null ? "" : BigDecimal.valueOf(epss.threshold()).stripTrailingZeros().toPlainString();
+    }
+}

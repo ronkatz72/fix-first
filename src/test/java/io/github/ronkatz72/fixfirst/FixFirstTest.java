@@ -1,5 +1,7 @@
 package io.github.ronkatz72.fixfirst;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -9,6 +11,9 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -166,6 +171,138 @@ class FixFirstTest {
         assertEquals(1, reportedBy.stream().filter(l -> !l.contains("grype")).count(), report);
         assertTrue(report.contains("3 duplicate reports merged"), report);
         assertTrue(report.startsWith("5 findings:"), report);
+    }
+
+    @Test
+    void writesJsonToStandardOutput() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--kev", intel("kev.json"),
+                fixture("trivy.sarif"), fixture("osv-scanner.sarif")));
+        JsonNode root = new ObjectMapper().readTree(out.toByteArray());
+        assertEquals("fix-first/1", root.get("format").asText());
+        assertEquals(4, root.get("findings").size());
+        assertEquals("2026.12.08", root.get("intel").get("kev").get("version").asText());
+        assertTrue(root.get("intel").get("epss").isNull());
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void writesSarifToAFile(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        assertEquals(FixFirst.EXIT_OK, run("--format=SARIF", "--output", report.toString(),
+                fixture("semgrep.sarif"), fixture("trivy.sarif")));
+        assertEquals(0, out.size(), "nothing on standard output when writing to a file");
+
+        JsonNode root = new ObjectMapper().readTree(Files.readAllBytes(report));
+        assertEquals("fix-first", root.get("runs").get(0).get("tool").get("driver").get("name").asText());
+    }
+
+    @Test
+    void aGlobThatMatchesTheEarlierReportGivesTheSameResult(@TempDir Path dir) throws Exception {
+        // "fix-first --format sarif --output fix-first.sarif *.sarif", run twice: the second
+        // run's glob also matches fix-first.sarif, which is skipped as input and replaced.
+        Path report = dir.resolve("fix-first.sarif");
+        Path gitleaks = Files.copy(Path.of(fixture("gitleaks.sarif")), dir.resolve("gitleaks.sarif"));
+        Path trivy = Files.copy(Path.of(fixture("trivy.sarif")), dir.resolve("trivy.sarif"));
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", report.toString(),
+                gitleaks.toString(), trivy.toString()));
+        String once = Files.readString(report, StandardCharsets.UTF_8);
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", report.toString(),
+                report.toString(), gitleaks.toString(), trivy.toString()));
+        assertEquals(once, Files.readString(report, StandardCharsets.UTF_8));
+        String warning = err.toString(StandardCharsets.UTF_8);
+        assertTrue(warning.startsWith("warning: skipped " + report + ": a fix-first report, not scanner output"),
+                warning);
+    }
+
+    @Test
+    void refusesToWriteTheReportOverAScannerFile(@TempDir Path dir) throws Exception {
+        Path scan = Files.copy(Path.of(fixture("trivy.sarif")), dir.resolve("trivy.sarif"));
+        String before = Files.readString(scan, StandardCharsets.UTF_8);
+
+        // The same file through another path: still refused.
+        assertEquals(FixFirst.EXIT_USAGE, run("--output", dir.resolve(".").resolve("trivy.sarif").toString(),
+                scan.toString()));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .startsWith("error: --output must not be one of the scanner files"));
+        assertEquals(before, Files.readString(scan, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void keepPreviousRenamesTheOldReportBeforeWritingTheNewOne(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Files.writeString(report, "old report");
+        FileTime written = FileTime.from(java.time.Instant.parse("2026-12-09T08:30:15Z"));
+        Files.setLastModifiedTime(report, written);
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", report.toString(), "--keep-previous",
+                fixture("trivy.sarif")));
+
+        String stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss")
+                .withZone(ZoneId.systemDefault()).format(written.toInstant());
+        Path kept = dir.resolve("fix-first.sarif." + stamp);
+        assertEquals("old report", Files.readString(kept));
+        assertTrue(Files.readString(report).contains("\"fix-first\""), "the new report is in place");
+        assertEquals("note: kept the previous report as " + kept + System.lineSeparator(),
+                err.toString(StandardCharsets.UTF_8));
+        assertEquals(0, out.size());
+    }
+
+    @Test
+    void keepPreviousNeverOverwritesAnEarlierCopy(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("r.json");
+        FileTime written = FileTime.from(java.time.Instant.parse("2026-12-09T08:30:15Z"));
+        Files.writeString(report, "first");
+        Files.setLastModifiedTime(report, written);
+        Path first = FixFirst.keepPrevious(report).orElseThrow();
+        Files.writeString(report, "second");
+        Files.setLastModifiedTime(report, written);
+        Path second = FixFirst.keepPrevious(report).orElseThrow();
+
+        assertEquals(first.getFileName() + "-2", second.getFileName().toString());
+        assertEquals("first", Files.readString(first));
+        assertEquals("second", Files.readString(second));
+        assertFalse(Files.exists(report));
+    }
+
+    @Test
+    void keepPreviousWithoutAnOldReportJustWrites(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("r.txt");
+        assertEquals(FixFirst.EXIT_OK, run("--output", report.toString(), "--keep-previous", fixture("trivy.sarif")));
+        assertTrue(Files.exists(report));
+        try (var listing = Files.list(dir)) {
+            assertEquals(1, listing.count());
+        }
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void keepPreviousNeedsOutput() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--keep-previous", fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: --keep-previous needs --output"));
+    }
+
+    @Test
+    void anUnknownFormatIsAUsageError() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--format", "xml", fixture("semgrep.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .startsWith("error: --format must be text, json or sarif, was: xml"));
+    }
+
+    @Test
+    void anOutputThatCannotBeWrittenIsAnOutputError(@TempDir Path dir) throws Exception {
+        assertEquals(FixFirst.EXIT_OUTPUT_ERROR, run("--output", dir.toString(), fixture("semgrep.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: cannot write "));
+    }
+
+    @Test
+    void helpDescribesTheOutputOptions() {
+        assertEquals(FixFirst.EXIT_OK, run("--help"));
+        String help = out.toString(StandardCharsets.UTF_8);
+        assertTrue(help.contains("--format FORMAT"), help);
+        assertTrue(help.contains("--output FILE"), help);
     }
 
     private static int count(String text, String part) {

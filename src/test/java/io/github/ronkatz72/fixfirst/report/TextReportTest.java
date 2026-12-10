@@ -190,4 +190,14 @@ class TextReportTest {
         assertFalse(out.contains("duplicate"), out);
         assertFalse(out.contains("reported by"), out);
     }
+
+    @Test
+    void theTextFormatWritesWhatPrintWrites() throws Exception {
+        List<Finding> findings = List.of(finding("r1", Severity.HIGH, 7.5));
+        List<io.github.ronkatz72.fixfirst.prioritize.RankedFinding> ranked =
+                io.github.ronkatz72.fixfirst.prioritize.Prioritizer.withoutIntel().rank(findings);
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        ReportFormat.named("TEXT").orElseThrow().write(ranked, ReportContext.withoutIntel(false), bytes);
+        assertEquals(render(findings, false), bytes.toString(StandardCharsets.UTF_8));
+    }
 }

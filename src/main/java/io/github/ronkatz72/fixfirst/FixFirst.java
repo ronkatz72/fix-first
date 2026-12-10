@@ -7,19 +7,31 @@ import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
+import io.github.ronkatz72.fixfirst.report.ReportContext;
+import io.github.ronkatz72.fixfirst.report.ReportFormat;
+import io.github.ronkatz72.fixfirst.report.SarifReport;
 import io.github.ronkatz72.fixfirst.report.TextReport;
 import io.github.ronkatz72.fixfirst.sarif.SarifParseException;
 import io.github.ronkatz72.fixfirst.sarif.SarifParser;
 
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
-import java.math.BigDecimal;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Command line entry point.
@@ -34,12 +46,13 @@ public final class FixFirst {
     static final int EXIT_OK = 0;
     static final int EXIT_USAGE = 2;
     static final int EXIT_INPUT_ERROR = 3;
+    static final int EXIT_OUTPUT_ERROR = 4;
 
     private static final String USAGE = """
             Usage: fix-first [options] [--] <file.sarif> [<file.sarif> ...]
 
-            Reads SARIF files from one or more security scanners and prints
-            the findings ordered by what to fix first.
+            Reads SARIF files from one or more security scanners and reports
+            the findings ordered by what to fix first, each issue once.
 
             Exploitation data (optional, recommended):
               --kev FILE             CISA Known Exploited Vulnerabilities catalog (JSON).
@@ -53,6 +66,17 @@ public final class FixFirst {
               curl -sSfLO https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
               curl -sSfLO https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
 
+            Output:
+              --format FORMAT        text (default) for people, json for scripts,
+                                     or sarif for GitHub code scanning and other
+                                     tools that read SARIF.
+              --output FILE          Write the report to FILE instead of standard
+                                     output. An existing file is replaced. fix-first
+                                     reports in the input (an earlier run's file
+                                     matched by *.sarif) are skipped.
+              --keep-previous        Before replacing FILE, rename it to
+                                     FILE.<date and time it was written>.
+
             Other options:
               --include-suppressed   Also list findings the scanner marked as
                                      suppressed (ignore comments, baselines).
@@ -63,7 +87,8 @@ public final class FixFirst {
             Options that take a value accept "--kev FILE" and "--kev=FILE".
             """;
 
-    private static final List<String> VALUE_OPTIONS = List.of("--kev", "--epss", "--epss-threshold");
+    private static final List<String> VALUE_OPTIONS =
+            List.of("--kev", "--epss", "--epss-threshold", "--format", "--output");
 
     private FixFirst() {
     }
@@ -78,6 +103,7 @@ public final class FixFirst {
         boolean optionsEnded = false;
         boolean help = false;
         boolean includeSuppressed = false;
+        boolean keepPrevious = false;
         String usageError = null;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -89,6 +115,8 @@ public final class FixFirst {
                 help = true;
             } else if ("--include-suppressed".equals(arg)) {
                 includeSuppressed = true;
+            } else if ("--keep-previous".equals(arg)) {
+                keepPrevious = true;
             } else {
                 String name = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
                 if (!VALUE_OPTIONS.contains(name)) {
@@ -127,6 +155,16 @@ public final class FixFirst {
                 usageError = "--epss-threshold must be a number from 0 to 1, was: " + values.get("--epss-threshold");
             }
         }
+        ReportFormat format = ReportFormat.named("text").orElseThrow();
+        if (usageError == null && values.containsKey("--format")) {
+            format = ReportFormat.named(values.get("--format")).orElse(null);
+            if (format == null) {
+                usageError = "--format must be text, json or sarif, was: " + values.get("--format");
+            }
+        }
+        if (usageError == null && keepPrevious && !values.containsKey("--output")) {
+            usageError = "--keep-previous needs --output";
+        }
         if (usageError == null && files.isEmpty()) {
             usageError = "no input files";
         }
@@ -138,18 +176,16 @@ public final class FixFirst {
 
         KevCatalog kev = KevCatalog.empty();
         EpssScores epss = EpssScores.empty();
-        List<String> intel = new ArrayList<>();
+        ReportContext.Kev kevUsed = null;
+        ReportContext.Epss epssUsed = null;
         try {
             if (values.containsKey("--kev")) {
                 kev = KevCatalog.load(Path.of(values.get("--kev")));
-                intel.add(String.format(Locale.ROOT, "CISA KEV %s (%d CVEs)",
-                        kev.version().isEmpty() ? "catalog" : kev.version(), kev.size()));
+                kevUsed = new ReportContext.Kev(kev.version(), kev.size());
             }
             if (values.containsKey("--epss")) {
                 epss = EpssScores.load(Path.of(values.get("--epss")));
-                intel.add(String.format(Locale.ROOT, "EPSS %s(%d CVEs, threshold %s)",
-                        epss.scoreDate().isEmpty() ? "" : epss.scoreDate() + " ", epss.size(),
-                        BigDecimal.valueOf(threshold).stripTrailingZeros().toPlainString()));
+                epssUsed = new ReportContext.Epss(epss.scoreDate(), epss.size(), threshold);
             }
         } catch (IntelLoadException e) {
             error(err, e.getMessage());
@@ -163,7 +199,28 @@ public final class FixFirst {
         List<Finding> findings = new ArrayList<>();
         for (String arg : files) {
             try {
-                findings.addAll(parser.parse(Path.of(arg)));
+                Path input = Path.of(arg);
+                SarifParser.Parsed parsed = parser.parseFile(input);
+                boolean ownReport = !parsed.tools().isEmpty()
+                        && parsed.tools().stream().allMatch(SarifReport.TOOL_NAME::equals);
+                if (sameFile(input, values.get("--output")) && !ownReport) {
+                    // Writing the report would replace a scanner's results.
+                    error(err, "--output must not be one of the scanner files: " + arg);
+                    return EXIT_USAGE;
+                }
+                // A glob such as *.sarif also matches the report of an earlier run, often the
+                // very file this run writes. Read as input, it would bring back findings that
+                // have since been fixed and count every other finding twice, so fix-first's
+                // own reports are skipped.
+                List<Finding> scanned = parsed.findings().stream()
+                        .filter(f -> !SarifReport.TOOL_NAME.equals(f.tool()))
+                        .toList();
+                if (ownReport) {
+                    warning(err, "skipped " + arg + ": a fix-first report, not scanner output");
+                } else if (scanned.size() < parsed.findings().size()) {
+                    warning(err, "skipped the fix-first results in " + arg);
+                }
+                findings.addAll(scanned);
             } catch (SarifParseException e) {
                 error(err, e.getMessage());
                 return EXIT_INPUT_ERROR;
@@ -174,8 +231,86 @@ public final class FixFirst {
         }
 
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
-        TextReport.print(ranked, out, includeSuppressed, String.join(", ", intel));
+        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed);
+        if (!values.containsKey("--output")) {
+            try {
+                format.write(ranked, context, out);
+            } catch (IOException e) {
+                error(err, "cannot write the report: " + e.getMessage());
+                return EXIT_OUTPUT_ERROR;
+            }
+            return EXIT_OK;
+        }
+        String target = values.get("--output");
+        if (keepPrevious) {
+            try {
+                // On standard error, like the warnings: standard output stays the report's alone.
+                keepPrevious(Path.of(target)).ifPresent(kept ->
+                        err.println("note: kept the previous report as " + TextReport.clean(kept.toString())));
+            } catch (IOException | InvalidPathException e) {
+                error(err, "cannot keep the previous " + target + ": " + e.getMessage());
+                return EXIT_OUTPUT_ERROR;
+            }
+        }
+        try (OutputStream file = new BufferedOutputStream(Files.newOutputStream(Path.of(target)))) {
+            format.write(ranked, context, file);
+        } catch (FileSystemException e) {
+            // Its message repeats the path; the reason alone reads better after ours.
+            String reason = e.getReason() != null ? e.getReason()
+                    : e instanceof NoSuchFileException ? "no such directory"
+                    : e instanceof AccessDeniedException ? "permission denied"
+                    : e.getClass().getSimpleName();
+            error(err, "cannot write " + target + ": " + reason);
+            return EXIT_OUTPUT_ERROR;
+        } catch (IOException | InvalidPathException e) {
+            error(err, "cannot write " + target + ": " + e.getMessage());
+            return EXIT_OUTPUT_ERROR;
+        }
         return EXIT_OK;
+    }
+
+    private static final DateTimeFormatter KEPT_SUFFIX =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss").withZone(ZoneId.systemDefault());
+
+    /**
+     * Renames an existing report to "report.sarif.2026-12-10T12-31-05", the local time it was
+     * last written. The date goes after the extension, so a later "*.sarif" does not match
+     * the kept copies. A copy kept within the same second gets "-2", "-3" and so on.
+     *
+     * @return the name it was kept under, or empty when there was no file to keep
+     */
+    static Optional<Path> keepPrevious(Path report) throws IOException {
+        if (!Files.isRegularFile(report)) {
+            return Optional.empty();
+        }
+        String stamp = KEPT_SUFFIX.format(Files.getLastModifiedTime(report).toInstant());
+        String name = report.getFileName() + "." + stamp;
+        for (int n = 2; ; n++) {
+            Path kept = report.resolveSibling(name);
+            try {
+                // Not REPLACE_EXISTING: an earlier copy is never overwritten.
+                return Optional.of(Files.move(report, kept));
+            } catch (FileAlreadyExistsException e) {
+                name = report.getFileName() + "." + stamp + "-" + n;
+            }
+        }
+    }
+
+    /** True when OUTPUT is given and names the same existing file as INPUT. */
+    private static boolean sameFile(Path input, String output) {
+        if (output == null) {
+            return false;
+        }
+        try {
+            Path target = Path.of(output);
+            return Files.exists(target) && Files.isSameFile(input, target);
+        } catch (IOException | InvalidPathException e) {
+            return false;
+        }
+    }
+
+    private static void warning(PrintStream err, String message) {
+        err.println("warning: " + TextReport.clean(String.valueOf(message)));
     }
 
     /**

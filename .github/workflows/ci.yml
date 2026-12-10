@@ -48,7 +48,26 @@ jobs:
           cd src/test/resources/sarif
           java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" \
             semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
-            trivy.sarif osv-scanner.sarif checkov.sarif gitleaks.sarif
+            trivy.sarif osv-scanner.sarif grype.sarif checkov.sarif gitleaks.sarif
+
+      # The machine-readable reports: valid JSON, one SARIF result per ranked finding, and a
+      # second run whose input includes the first run's report gives the same result.
+      - name: JSON and SARIF output
+        run: |
+          set -euo pipefail
+          cd src/test/resources/sarif
+          scans=(semgrep.sarif codeql-style.sarif checkmarx-one.sarif trivy.sarif osv-scanner.sarif
+                 grype.sarif checkov.sarif gitleaks.sarif)
+          jar="$GITHUB_WORKSPACE/target/fix-first.jar"
+          java -jar "$jar" --format json --output "$RUNNER_TEMP/report.json" "${scans[@]}"
+          java -jar "$jar" --format sarif --output "$RUNNER_TEMP/report.sarif" "${scans[@]}"
+          findings=$(jq '.summary.findings' "$RUNNER_TEMP/report.json")
+          results=$(jq '.runs[0].results | length' "$RUNNER_TEMP/report.sarif")
+          echo "JSON findings: $findings, SARIF results: $results"
+          [ "$findings" -gt 0 ] && [ "$findings" = "$results" ]
+          [ "$(jq -r '.format' "$RUNNER_TEMP/report.json")" = "fix-first/1" ]
+          java -jar "$jar" --format sarif --output "$RUNNER_TEMP/again.sarif" "$RUNNER_TEMP/report.sarif" "${scans[@]}"
+          cmp "$RUNNER_TEMP/report.sarif" "$RUNNER_TEMP/again.sarif"
 
       - name: Lint the bash wrapper
         run: shellcheck fix-first.sh
@@ -81,7 +100,7 @@ jobs:
           cd src/test/resources/sarif
           "$GITHUB_WORKSPACE/fix-first.sh" \
             semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
-            trivy.sarif osv-scanner.sarif checkov.sarif gitleaks.sarif > "$RUNNER_TEMP/report.txt"
+            trivy.sarif osv-scanner.sarif grype.sarif checkov.sarif gitleaks.sarif > "$RUNNER_TEMP/report.txt"
           cat "$RUNNER_TEMP/report.txt"
           {
             echo "## fix-first report with live CISA KEV and EPSS data"

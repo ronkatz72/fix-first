@@ -63,7 +63,24 @@ public final class SarifParser {
         this.mapper = JsonMapper.builder(factory).build();
     }
 
+    /** The findings of a file, and the name of the tool of each of its runs. */
+    public record Parsed(List<Finding> findings, List<String> tools) {
+        public Parsed {
+            findings = List.copyOf(findings);
+            tools = List.copyOf(tools);
+        }
+    }
+
     public List<Finding> parse(Path file) throws SarifParseException {
+        return parseFile(file).findings();
+    }
+
+    public List<Finding> parse(InputStream in, String sourceName) throws SarifParseException {
+        return parseStream(in, sourceName).findings();
+    }
+
+    /** Like {@link #parse(Path)}, also naming the tool of each run. */
+    public Parsed parseFile(Path file) throws SarifParseException {
         try {
             if (!Files.isRegularFile(file)) {
                 throw new SarifParseException("Not a regular file: " + file);
@@ -74,14 +91,14 @@ public final class SarifParser {
                         "File too large (" + size + " bytes, limit " + maxBytes + "): " + file);
             }
             try (InputStream in = Files.newInputStream(file)) {
-                return parse(in, file.toString());
+                return parseStream(in, file.toString());
             }
         } catch (IOException e) {
             throw new SarifParseException("Cannot read " + file + ": " + e.getMessage(), e);
         }
     }
 
-    public List<Finding> parse(InputStream in, String sourceName) throws SarifParseException {
+    private Parsed parseStream(InputStream in, String sourceName) throws SarifParseException {
         JsonNode root;
         try {
             root = mapper.readTree(in);
@@ -100,13 +117,15 @@ public final class SarifParser {
         }
 
         List<Finding> findings = new ArrayList<>();
+        List<String> tools = new ArrayList<>();
         for (JsonNode run : runs) {
-            parseRun(run, findings);
+            tools.add(parseRun(run, findings));
         }
-        return findings;
+        return new Parsed(findings, tools);
     }
 
-    private void parseRun(JsonNode run, List<Finding> out) {
+    /** Adds the run's findings and returns its tool name. */
+    private String parseRun(JsonNode run, List<Finding> out) {
         JsonNode driver = run.path("tool").path("driver");
         String toolName = text(driver.path("name"), "unknown");
 
@@ -122,6 +141,7 @@ public final class SarifParser {
         for (JsonNode result : run.path("results")) {
             out.add(toFinding(toolName, result, driverRules, rulesById));
         }
+        return toolName;
     }
 
     private static void indexRule(JsonNode rule, Map<String, JsonNode> rulesById) {

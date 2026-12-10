@@ -1,0 +1,205 @@
+package io.github.ronkatz72.fixfirst.report;
+
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ronkatz72.fixfirst.intel.KevCatalog;
+import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.Severity;
+import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeSet;
+
+/**
+ * The report as JSON, for scripts and dashboards. The layout is versioned by the top-level
+ * {@code "format"} field and documented in the README; fields are only added within a version.
+ *
+ * <p>Values are written as the scanners gave them, escaped as JSON requires. Unlike the text
+ * report, nothing is shortened or cleaned for a terminal: this output is data, and whatever
+ * displays it is responsible for how.
+ */
+public final class JsonReport implements ReportFormat {
+
+    /** The value of the top-level "format" field. */
+    public static final String FORMAT = "fix-first/1";
+
+    static final JsonNodeFactory NODES = JsonNodeFactory.instance;
+
+    /** Use {@link ReportFormat#named}. */
+    JsonReport() {
+    }
+
+    @Override
+    public void write(List<RankedFinding> ranked, ReportContext context, OutputStream out) throws IOException {
+        writeTo(report(ranked, context), out);
+    }
+
+    /** Pretty-printed UTF-8 JSON with a final newline; the stream is left open. */
+    static void writeTo(ObjectNode root, OutputStream out) throws IOException {
+        ObjectMapper mapper = new ObjectMapper()
+                .enable(SerializationFeature.INDENT_OUTPUT)
+                .disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET);
+        mapper.writeValue(out, root);
+        out.write('\n');
+        out.flush();
+    }
+
+    static ObjectNode report(List<RankedFinding> ranked, ReportContext context) {
+        List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
+        List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
+
+        ObjectNode root = NODES.objectNode();
+        root.put("format", FORMAT);
+        root.set("summary", summary(active, suppressed.size()));
+        root.set("intel", intel(context));
+
+        ArrayNode findings = root.putArray("findings");
+        int rank = 1;
+        for (RankedFinding r : active) {
+            ObjectNode node = NODES.objectNode();
+            node.put("rank", rank++);
+            node.setAll(finding(r));
+            findings.add(node);
+        }
+        if (context.includeSuppressed()) {
+            ArrayNode list = root.putArray("suppressed");
+            suppressed.forEach(r -> list.add(finding(r)));
+        }
+        return root;
+    }
+
+    private static ObjectNode summary(List<RankedFinding> active, int suppressed) {
+        Map<Severity, Integer> byPriority = new EnumMap<>(Severity.class);
+        for (Severity s : Severity.values()) {
+            byPriority.put(s, 0);
+        }
+        active.forEach(r -> byPriority.merge(r.priority(), 1, Integer::sum));
+
+        ObjectNode summary = NODES.objectNode();
+        summary.put("findings", active.size());
+        ObjectNode counts = summary.putObject("byPriority");
+        byPriority.forEach((s, n) -> counts.put(name(s), n));
+        summary.put("knownExploited", active.stream().filter(RankedFinding::inKev).count());
+        summary.put("raised", active.stream().filter(RankedFinding::raised).count());
+        summary.put("duplicatesMerged", active.stream().mapToInt(r -> r.duplicates().size()).sum());
+        summary.put("suppressed", suppressed);
+        return summary;
+    }
+
+    private static ObjectNode intel(ReportContext context) {
+        ObjectNode intel = NODES.objectNode();
+        if (context.kev() == null) {
+            intel.putNull("kev");
+        } else {
+            ObjectNode kev = intel.putObject("kev");
+            kev.put("version", context.kev().version());
+            kev.put("cves", context.kev().cves());
+        }
+        if (context.epss() == null) {
+            intel.putNull("epss");
+        } else {
+            ObjectNode epss = intel.putObject("epss");
+            epss.put("scoreDate", context.epss().scoreDate());
+            epss.put("cves", context.epss().cves());
+            epss.put("threshold", context.epss().threshold());
+        }
+        return intel;
+    }
+
+    /** One finding with its ranking data; also used for the SARIF result properties. */
+    static ObjectNode finding(RankedFinding r) {
+        Finding f = r.finding();
+        ObjectNode node = NODES.objectNode();
+        node.put("priority", name(r.priority()));
+        node.put("severity", name(f.severity()));
+        putScore(node, "score", f.securitySeverity());
+        node.put("raised", r.raised());
+        node.put("tool", f.tool());
+        node.put("ruleId", f.ruleId());
+        node.put("message", f.message());
+        node.set("location", location(f));
+        node.set("cves", strings(new TreeSet<>(f.cves())));
+        node.set("cwes", strings(new TreeSet<>(f.cwes())));
+        node.set("kev", kev(r.kev()));
+        node.set("epss", epss(r));
+        node.set("reasons", strings(r.reasons()));
+        node.set("reportedBy", strings(r.tools()));
+        ArrayNode duplicates = node.putArray("duplicates");
+        for (Finding d : r.duplicates()) {
+            ObjectNode dup = duplicates.addObject();
+            dup.put("tool", d.tool());
+            dup.put("ruleId", d.ruleId());
+            dup.put("severity", name(d.severity()));
+            putScore(dup, "score", d.securitySeverity());
+            dup.put("message", d.message());
+            dup.set("location", location(d));
+        }
+        return node;
+    }
+
+    private static ObjectNode location(Finding f) {
+        ObjectNode location = NODES.objectNode();
+        location.put("uri", f.location().uri());
+        if (f.location().startLine() > 0) {
+            location.put("line", f.location().startLine());
+        } else {
+            location.putNull("line");
+        }
+        return location;
+    }
+
+    private static ObjectNode kev(KevCatalog.Entry entry) {
+        if (entry == null) {
+            return null;
+        }
+        ObjectNode kev = NODES.objectNode();
+        kev.put("cve", entry.cve());
+        kev.put("dateAdded", entry.dateAdded() == null ? null : entry.dateAdded().toString());
+        kev.put("dueDate", entry.dueDate() == null ? null : entry.dueDate().toString());
+        kev.put("ransomware", entry.ransomware());
+        return kev;
+    }
+
+    private static ObjectNode epss(RankedFinding r) {
+        if (r.epss() == null) {
+            return null;
+        }
+        ObjectNode epss = NODES.objectNode();
+        epss.put("cve", r.epssCve());
+        epss.put("score", r.epss());
+        if (r.epssPercentile() == null) {
+            epss.putNull("percentile");
+        } else {
+            epss.put("percentile", r.epssPercentile());
+        }
+        return epss;
+    }
+
+    private static void putScore(ObjectNode node, String field, Double score) {
+        if (score == null) {
+            node.putNull(field);
+        } else {
+            node.put(field, score);
+        }
+    }
+
+    static ArrayNode strings(Collection<String> values) {
+        ArrayNode array = NODES.arrayNode();
+        values.forEach(array::add);
+        return array;
+    }
+
+    static String name(Severity s) {
+        return s.name().toLowerCase(Locale.ROOT);
+    }
+}
