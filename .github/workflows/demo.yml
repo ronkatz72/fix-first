@@ -1,9 +1,13 @@
 name: Demo
 
-# Runs three real scanners on a pinned commit of OWASP WebGoat, a deliberately vulnerable
-# Java application, and ranks their SARIF output with fix-first and today's CISA KEV and EPSS
-# data. The report is shown on the run's summary page; the scanners' SARIF files and the report
-# as JSON and SARIF are kept as an artifact.
+# Runs five real scanners on a pinned commit of OWASP WebGoat, a deliberately vulnerable Java
+# application, and ranks their SARIF output with fix-first and today's CISA KEV and EPSS data.
+# The report is shown on the run's summary page; the scanners' SARIF files and the report as
+# JSON and SARIF are kept as an artifact.
+#
+# Each scanner runs in its own job, in parallel with the others and with the build of
+# fix-first; the last job collects their SARIF files and ranks them. A scanner that fails
+# shows as its own failed job.
 #
 # Separate from CI: it depends on outside services (the scanners' rule and vulnerability
 # databases, the KEV and EPSS feeds), so it runs weekly and on demand, and on pull requests
@@ -16,6 +20,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/demo.yml
+      - .github/scripts/fetch-verified.sh
       - src/main/**
 
 permissions:
@@ -45,10 +50,82 @@ env:
   SEMGREP_VERSION: 1.188.0
   SEMGREP_IMAGE: semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
 
+# Every scanner job checks out WebGoat into "webgoat", runs from there and scans ".", and
+# uploads one SARIF file as "sarif-<scanner>". Semgrep, Trivy and Gitleaks report paths
+# relative to WebGoat; OSV-Scanner reports absolute paths, Grype "/pom.xml".
+
 jobs:
-  demo:
+  build:
+    name: Build fix-first
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # Maven Central sometimes rate-limits shared runner IPs (HTTP 429) for a few minutes.
+      # The Maven steps retry twice, waiting longer each time.
+      - name: Build
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw --batch-mode --no-transfer-progress package -DskipTests && exit 0
+            [ "$attempt" -lt 3 ] && { echo "::warning::Maven failed, retrying in $((attempt * 60))s"; sleep $((attempt * 60)); }
+          done
+          exit 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fix-first-jar
+          path: target/fix-first.jar
+          retention-days: 1
+          if-no-files-found: error
+
+  # Semgrep (SAST): reads the source code for unsafe patterns, such as user input reaching a
+  # SQL query, an XML parser or a file path. It runs from its Docker image, pinned by digest.
+  semgrep:
+    name: Semgrep (code)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out WebGoat
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WebGoat/WebGoat
+          ref: ${{ env.WEBGOAT_COMMIT }}
+          path: webgoat
+          persist-credentials: false
+
+      - name: Scan
+        working-directory: webgoat
+        run: |
+          mkdir -p "$RUNNER_TEMP/sarif"
+          docker run --rm \
+            --volume "$PWD:/src:ro" \
+            --volume "$RUNNER_TEMP/sarif:/out" \
+            --workdir /src \
+            "$SEMGREP_IMAGE" \
+            semgrep scan --config p/java --metrics off --sarif --output /out/semgrep.sarif .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-semgrep
+          path: ${{ runner.temp }}/sarif/semgrep.sarif
+          retention-days: 1
+          if-no-files-found: error
+
+  # Trivy (SCA): lists the third-party libraries the application depends on and looks up known
+  # vulnerabilities (CVEs) in each version.
+  trivy:
+    name: Trivy (dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +139,7 @@ jobs:
           path: webgoat
           persist-credentials: false
 
-      # The Maven cache also holds WebGoat's dependencies (see below), so its key covers both POMs.
+      # The Maven cache holds WebGoat's dependency POMs (see below), so its key covers both POMs.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -72,63 +149,6 @@ jobs:
             pom.xml
             webgoat/pom.xml
 
-      # Maven Central sometimes rate-limits shared runner IPs (HTTP 429) for a few minutes.
-      # The Maven steps below retry twice, waiting longer each time.
-      - name: Build fix-first
-        run: |
-          for attempt in 1 2 3; do
-            ./mvnw --batch-mode --no-transfer-progress package -DskipTests && exit 0
-            [ "$attempt" -lt 3 ] && { echo "::warning::Maven failed, retrying in $((attempt * 60))s"; sleep $((attempt * 60)); }
-          done
-          exit 1
-
-      # Semgrep is not installed here: it runs from its Docker image, pinned by digest, below.
-      - name: Install Trivy, OSV-Scanner, Grype and Gitleaks
-        run: |
-          set -euo pipefail
-          bin="$RUNNER_TEMP/bin"
-          mkdir -p "$bin"
-          fetch() {
-            curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-              --max-time 120 --output "$RUNNER_TEMP/$1" "$2"
-            echo "$3  $RUNNER_TEMP/$1" | sha256sum --check --strict
-            tar -xzf "$RUNNER_TEMP/$1" -C "$bin" "$4"
-          }
-          fetch trivy.tar.gz \
-            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
-            "$TRIVY_SHA256" trivy
-          fetch grype.tar.gz \
-            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz" \
-            "$GRYPE_SHA256" grype
-          fetch gitleaks.tar.gz \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
-            "$GITLEAKS_SHA256" gitleaks
-          # OSV-Scanner is released as a bare binary, not an archive.
-          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 120 \
-            --output "$bin/osv-scanner" \
-            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
-          echo "$OSV_SCANNER_SHA256  $bin/osv-scanner" | sha256sum --check --strict
-          chmod +x "$bin/osv-scanner"
-          echo "$bin" >> "$GITHUB_PATH"
-
-      # Each scanner runs from the WebGoat directory and scans ".". Semgrep, Trivy and Gitleaks
-      # then report paths relative to it; OSV-Scanner reports absolute paths, Grype "/pom.xml".
-      # Semgrep (SAST): reads the source code for unsafe patterns, such as user input reaching
-      # a SQL query, an XML parser or a file path.
-      - name: Semgrep (code)
-        working-directory: webgoat
-        run: |
-          mkdir -p "$RUNNER_TEMP/sarif"
-          docker run --rm \
-            --volume "$PWD:/src:ro" \
-            --volume "$RUNNER_TEMP/sarif:/out" \
-            --workdir /src \
-            "$SEMGREP_IMAGE" \
-            semgrep scan --config p/java --metrics off --sarif --output /out/semgrep.sarif .
-
-      # Trivy (SCA): lists the third-party libraries the application depends on and looks up
-      # known vulnerabilities (CVEs) in each version.
-      #
       # Trivy reads WebGoat's POM and needs the POMs it inherits from (Spring Boot's parent and
       # BOMs) to know the dependency versions. Fetching them straight from Maven Central on every
       # run gets the runner's IP rate-limited (HTTP 429), so our own pinned Maven downloads them
@@ -142,39 +162,181 @@ jobs:
           done
           exit 1
 
-      - name: Trivy (dependencies)
+      - name: Install
+        run: |
+          .github/scripts/fetch-verified.sh \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            "$TRIVY_SHA256" "$RUNNER_TEMP/trivy.tar.gz"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
+
+      - name: Scan
         working-directory: webgoat
         run: |
-          trivy fs --scanners vuln --skip-version-check \
+          mkdir -p "$RUNNER_TEMP/sarif"
+          "$RUNNER_TEMP/trivy" fs --scanners vuln --skip-version-check \
             --format sarif --output "$RUNNER_TEMP/sarif/trivy.sarif" .
 
-      # OSV-Scanner (SCA): Google's dependency scanner, using the OSV.dev vulnerability database.
-      # It covers the same ground as Trivy on purpose, so the report shows how fix-first handles
-      # two tools reporting the same vulnerability. Exit code 1 means "vulnerabilities found".
-      - name: OSV-Scanner (dependencies)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-trivy
+          path: ${{ runner.temp }}/sarif/trivy.sarif
+          retention-days: 1
+          if-no-files-found: error
+
+  # OSV-Scanner (SCA): Google's dependency scanner, using the OSV.dev vulnerability database.
+  # It covers the same ground as Trivy on purpose, so the report shows how fix-first handles
+  # tools reporting the same vulnerability.
+  osv-scanner:
+    name: OSV-Scanner (dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out WebGoat
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WebGoat/WebGoat
+          ref: ${{ env.WEBGOAT_COMMIT }}
+          path: webgoat
+          persist-credentials: false
+
+      # Released as a bare binary, not an archive.
+      - name: Install
+        run: |
+          .github/scripts/fetch-verified.sh \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64" \
+            "$OSV_SCANNER_SHA256" "$RUNNER_TEMP/osv-scanner"
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+
+      # Exit code 1 means "vulnerabilities found"; anything else is a failure.
+      - name: Scan
         working-directory: webgoat
         run: |
+          mkdir -p "$RUNNER_TEMP/sarif"
           status=0
-          osv-scanner scan source --recursive . \
+          "$RUNNER_TEMP/osv-scanner" scan source --recursive . \
             --format sarif --output-file "$RUNNER_TEMP/sarif/osv-scanner.sarif" || status=$?
           [ "$status" -le 1 ]
 
-      # Grype (SCA): Anchore's dependency scanner, a third view of the same dependencies.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-osv-scanner
+          path: ${{ runner.temp }}/sarif/osv-scanner.sarif
+          retention-days: 1
+          if-no-files-found: error
+
+  # Grype (SCA): Anchore's dependency scanner, a third view of the same dependencies.
+  grype:
+    name: Grype (dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out WebGoat
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WebGoat/WebGoat
+          ref: ${{ env.WEBGOAT_COMMIT }}
+          path: webgoat
+          persist-credentials: false
+
+      - name: Install
+        run: |
+          .github/scripts/fetch-verified.sh \
+            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz" \
+            "$GRYPE_SHA256" "$RUNNER_TEMP/grype.tar.gz"
+          tar -xzf "$RUNNER_TEMP/grype.tar.gz" -C "$RUNNER_TEMP" grype
+
       # --by-cve reports CVE ids; by default Grype uses GitHub advisory ids (GHSA) for Java,
       # which KEV and EPSS do not know.
-      - name: Grype (dependencies)
-        working-directory: webgoat
-        run: grype dir:. --by-cve --output sarif --file "$RUNNER_TEMP/sarif/grype.sarif"
-
-      # Gitleaks (secret scanning): finds passwords, keys and tokens committed into the code.
-      # --redact keeps the secrets themselves out of the report and the uploaded artifact.
-      - name: Gitleaks (secrets)
+      - name: Scan
         working-directory: webgoat
         run: |
-          gitleaks dir . --redact --no-banner --exit-code 0 \
+          mkdir -p "$RUNNER_TEMP/sarif"
+          "$RUNNER_TEMP/grype" dir:. --by-cve --output sarif --file "$RUNNER_TEMP/sarif/grype.sarif"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-grype
+          path: ${{ runner.temp }}/sarif/grype.sarif
+          retention-days: 1
+          if-no-files-found: error
+
+  # Gitleaks (secret scanning): finds passwords, keys and tokens committed into the code.
+  gitleaks:
+    name: Gitleaks (secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out WebGoat
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WebGoat/WebGoat
+          ref: ${{ env.WEBGOAT_COMMIT }}
+          path: webgoat
+          persist-credentials: false
+
+      - name: Install
+        run: |
+          .github/scripts/fetch-verified.sh \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            "$GITLEAKS_SHA256" "$RUNNER_TEMP/gitleaks.tar.gz"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+      # --redact keeps the secrets themselves out of the report and the uploaded artifact.
+      - name: Scan
+        working-directory: webgoat
+        run: |
+          mkdir -p "$RUNNER_TEMP/sarif"
+          "$RUNNER_TEMP/gitleaks" dir . --redact --no-banner --exit-code 0 \
             --report-format sarif --report-path "$RUNNER_TEMP/sarif/gitleaks.sarif"
 
-      - name: Rank with fix-first
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-gitleaks
+          path: ${{ runner.temp }}/sarif/gitleaks.sarif
+          retention-days: 1
+          if-no-files-found: error
+
+  rank:
+    name: Rank with fix-first
+    needs: [build, semgrep, trivy, osv-scanner, grype, gitleaks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Get the jar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-first-jar
+          path: target
+
+      - name: Get the scanners' SARIF files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sarif-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/sarif
+
+      - name: Rank
         env:
           FIX_FIRST_CACHE: ${{ runner.temp }}/intel-cache
         run: |
