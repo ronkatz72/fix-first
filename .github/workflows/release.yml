@@ -3,7 +3,8 @@ name: Release
 # Builds a release from main and publishes it on the Releases page.
 #
 # To release version X.Y.Z:
-#   1. Set <version> in pom.xml and the "version" default in action.yml to X.Y.Z (one PR).
+#   1. Set <version> in pom.xml and the "version" default in action.yml to X.Y.Z, and
+#      project.build.outputTimestamp in pom.xml to the release date (one PR).
 #   2. After it is merged: Actions > Release > Run workflow, version X.Y.Z.
 #
 # The workflow checks both files, builds and tests, signs a build provenance attestation for
