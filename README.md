@@ -153,7 +153,7 @@ Options:
 | `--epss FILE` | FIRST EPSS scores (CSV, gzipped or not). |
 | `--epss-threshold N` | EPSS score from 0 to 1 at which priority is raised. Default 0.1. |
 | `--format FORMAT` | `text` (default), `json` or `sarif`. See [output formats](#output-formats). |
-| `--output FILE` | Write the report to `FILE` instead of standard output. An existing file is replaced, and only once all input has been read. |
+| `--output FILE` | Write the report to `FILE` instead of standard output. An existing file is replaced, and only once all input has been read. It may be a fix-first report that is also in the input (skipped as input), but not a scanner's file. |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
 | `-h`, `--help` | Show help. |
 | `--` | Treat every following argument as a file name. |
@@ -258,7 +258,11 @@ action, instead of uploading each scanner's file:
 - CWEs become `external/cwe/cwe-89` tags, which GitHub shows. Suppressed findings are left
   out unless `--include-suppressed` is given; then they carry a SARIF `suppressions` entry.
 
-fix-first reads its own SARIF too, so a ranked report can be fed back in with other scans.
+Running `fix-first --format sarif --output fix-first.sarif *.sarif` a second time, the glob
+also matches `fix-first.sarif` from the first run. fix-first skips its own reports in the
+input, with a warning, and replaces the file: read as another scanner's output, the old
+report would bring back findings that have since been fixed and count the others twice.
+`--output` naming a scanner's file is refused, so a typo cannot overwrite a scan.
 
 ## Demo on real scanner output
 

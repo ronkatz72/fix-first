@@ -50,6 +50,9 @@ import static io.github.ronkatz72.fixfirst.report.JsonReport.NODES;
  */
 public final class SarifReport implements ReportFormat {
 
+    /** The tool name fix-first writes into its SARIF, and recognizes its own reports by. */
+    public static final String TOOL_NAME = "fix-first";
+
     static final String SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json";
     static final String FINGERPRINT = "fixFirst/v1";
     private static final String INFORMATION_URI = "https://github.com/ronkatz72/fix-first";
@@ -92,7 +95,7 @@ public final class SarifReport implements ReportFormat {
         root.put("version", "2.1.0");
         ObjectNode run = root.putArray("runs").addObject();
         ObjectNode driver = run.putObject("tool").putObject("driver");
-        driver.put("name", "fix-first");
+        driver.put("name", TOOL_NAME);
         driver.put("informationUri", INFORMATION_URI);
         String version = FixFirstVersion.get();
         if (!version.isEmpty()) {

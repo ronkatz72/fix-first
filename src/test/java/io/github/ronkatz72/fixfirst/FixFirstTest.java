@@ -191,17 +191,40 @@ class FixFirstTest {
 
         JsonNode root = new ObjectMapper().readTree(Files.readAllBytes(report));
         assertEquals("fix-first", root.get("runs").get(0).get("tool").get("driver").get("name").asText());
-        // And fix-first can read its own output.
-        assertEquals(FixFirst.EXIT_OK, run(report.toString()));
     }
 
     @Test
-    void replacesAnExistingOutputFile(@TempDir Path dir) throws Exception {
-        Path report = dir.resolve("report.txt");
-        Files.writeString(report, "x".repeat(100_000));
-        assertEquals(FixFirst.EXIT_OK, run("--output", report.toString(), fixture("semgrep.sarif")));
-        assertTrue(Files.readString(report, StandardCharsets.UTF_8).contains("findings:"));
-        assertFalse(Files.readString(report, StandardCharsets.UTF_8).contains("xxx"));
+    void aGlobThatMatchesTheEarlierReportGivesTheSameResult(@TempDir Path dir) throws Exception {
+        // "fix-first --format sarif --output fix-first.sarif *.sarif", run twice: the second
+        // run's glob also matches fix-first.sarif, which is skipped as input and replaced.
+        Path report = dir.resolve("fix-first.sarif");
+        Path gitleaks = Files.copy(Path.of(fixture("gitleaks.sarif")), dir.resolve("gitleaks.sarif"));
+        Path trivy = Files.copy(Path.of(fixture("trivy.sarif")), dir.resolve("trivy.sarif"));
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", report.toString(),
+                gitleaks.toString(), trivy.toString()));
+        String once = Files.readString(report, StandardCharsets.UTF_8);
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", report.toString(),
+                report.toString(), gitleaks.toString(), trivy.toString()));
+        assertEquals(once, Files.readString(report, StandardCharsets.UTF_8));
+        String warning = err.toString(StandardCharsets.UTF_8);
+        assertTrue(warning.startsWith("warning: skipped " + report + ": a fix-first report, not scanner output"),
+                warning);
+    }
+
+    @Test
+    void refusesToWriteTheReportOverAScannerFile(@TempDir Path dir) throws Exception {
+        Path scan = Files.copy(Path.of(fixture("trivy.sarif")), dir.resolve("trivy.sarif"));
+        String before = Files.readString(scan, StandardCharsets.UTF_8);
+
+        // The same file through another path: still refused.
+        assertEquals(FixFirst.EXIT_USAGE, run("--output", dir.resolve(".").resolve("trivy.sarif").toString(),
+                scan.toString()));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .startsWith("error: --output must not be one of the scanner files"));
+        assertEquals(before, Files.readString(scan, StandardCharsets.UTF_8));
     }
 
     @Test

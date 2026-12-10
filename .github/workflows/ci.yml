@@ -50,8 +50,8 @@ jobs:
             semgrep.sarif codeql-style.sarif checkmarx-one.sarif \
             trivy.sarif osv-scanner.sarif grype.sarif checkov.sarif gitleaks.sarif
 
-      # The machine-readable reports: valid JSON, one SARIF result per ranked finding, and
-      # fix-first reads its own SARIF back.
+      # The machine-readable reports: valid JSON, one SARIF result per ranked finding, and a
+      # second run whose input includes the first run's report gives the same result.
       - name: JSON and SARIF output
         run: |
           set -euo pipefail
@@ -66,7 +66,8 @@ jobs:
           echo "JSON findings: $findings, SARIF results: $results"
           [ "$findings" -gt 0 ] && [ "$findings" = "$results" ]
           [ "$(jq -r '.format' "$RUNNER_TEMP/report.json")" = "fix-first/1" ]
-          java -jar "$jar" "$RUNNER_TEMP/report.sarif" | head -n 1 | grep -q "^$findings findings:"
+          java -jar "$jar" --format sarif --output "$RUNNER_TEMP/again.sarif" "$RUNNER_TEMP/report.sarif" "${scans[@]}"
+          cmp "$RUNNER_TEMP/report.sarif" "$RUNNER_TEMP/again.sarif"
 
       - name: Lint the bash wrapper
         run: shellcheck fix-first.sh

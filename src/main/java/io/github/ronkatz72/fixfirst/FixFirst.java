@@ -9,6 +9,7 @@ import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import io.github.ronkatz72.fixfirst.report.ReportContext;
 import io.github.ronkatz72.fixfirst.report.ReportFormat;
+import io.github.ronkatz72.fixfirst.report.SarifReport;
 import io.github.ronkatz72.fixfirst.report.TextReport;
 import io.github.ronkatz72.fixfirst.sarif.SarifParseException;
 import io.github.ronkatz72.fixfirst.sarif.SarifParser;
@@ -66,7 +67,9 @@ public final class FixFirst {
                                      or sarif for GitHub code scanning and other
                                      tools that read SARIF.
               --output FILE          Write the report to FILE instead of standard
-                                     output. An existing file is replaced.
+                                     output. An existing file is replaced. fix-first
+                                     reports in the input (an earlier run's file
+                                     matched by *.sarif) are skipped.
 
             Other options:
               --include-suppressed   Also list findings the scanner marked as
@@ -184,7 +187,28 @@ public final class FixFirst {
         List<Finding> findings = new ArrayList<>();
         for (String arg : files) {
             try {
-                findings.addAll(parser.parse(Path.of(arg)));
+                Path input = Path.of(arg);
+                SarifParser.Parsed parsed = parser.parseFile(input);
+                boolean ownReport = !parsed.tools().isEmpty()
+                        && parsed.tools().stream().allMatch(SarifReport.TOOL_NAME::equals);
+                if (sameFile(input, values.get("--output")) && !ownReport) {
+                    // Writing the report would replace a scanner's results.
+                    error(err, "--output must not be one of the scanner files: " + arg);
+                    return EXIT_USAGE;
+                }
+                // A glob such as *.sarif also matches the report of an earlier run, often the
+                // very file this run writes. Read as input, it would bring back findings that
+                // have since been fixed and count every other finding twice, so fix-first's
+                // own reports are skipped.
+                List<Finding> scanned = parsed.findings().stream()
+                        .filter(f -> !SarifReport.TOOL_NAME.equals(f.tool()))
+                        .toList();
+                if (ownReport) {
+                    warning(err, "skipped " + arg + ": a fix-first report, not scanner output");
+                } else if (scanned.size() < parsed.findings().size()) {
+                    warning(err, "skipped the fix-first results in " + arg);
+                }
+                findings.addAll(scanned);
             } catch (SarifParseException e) {
                 error(err, e.getMessage());
                 return EXIT_INPUT_ERROR;
@@ -221,6 +245,23 @@ public final class FixFirst {
             return EXIT_OUTPUT_ERROR;
         }
         return EXIT_OK;
+    }
+
+    /** True when OUTPUT is given and names the same existing file as INPUT. */
+    private static boolean sameFile(Path input, String output) {
+        if (output == null) {
+            return false;
+        }
+        try {
+            Path target = Path.of(output);
+            return Files.exists(target) && Files.isSameFile(input, target);
+        } catch (IOException | InvalidPathException e) {
+            return false;
+        }
+    }
+
+    private static void warning(PrintStream err, String message) {
+        err.println("warning: " + TextReport.clean(String.valueOf(message)));
     }
 
     /**
