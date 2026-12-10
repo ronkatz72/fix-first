@@ -49,6 +49,7 @@ Active development. What works today:
 - [x] Flag vulnerabilities known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
 - [x] Rank by real-world exploit likelihood ([EPSS](https://www.first.org/epss/))
 - [x] Detect the same issue reported by more than one tool ([how](#how-duplicates-are-merged))
+- [x] Label findings with their OWASP Top 10:2025 category ([how](#owasp-top-10-categories))
 - [x] Reports as JSON for scripts and as SARIF for GitHub code scanning ([formats](#output-formats))
 - [ ] Markdown and HTML reports
 - [x] Releases with a signed build attestation, and a [GitHub Action](#github-action)
@@ -190,27 +191,34 @@ Options:
 | `-h`, `--help` | Show help. |
 | `--` | Treat every following argument as a file name. |
 
-Example output (test fixtures; EPSS values illustrative):
+Example output, for the test fixtures `semgrep.sarif`, `trivy.sarif`, `checkmarx-one.sarif` and
+`gitleaks.sarif` (EPSS values illustrative):
 
 ```
 10 findings: 5 critical, 3 high, 2 medium, 0 low, 0 info
 2 known to be exploited (CISA KEV), 0 raised in priority by exploitation data
 Exploitation data: CISA KEV 2026.12.08 (2 CVEs), EPSS 2026-12-08 (4 CVEs, threshold 0.1)
 Order within each level: known exploited (KEV) first, ransomware-related before others, then higher EPSS, then scanner score.
+OWASP Top 10:2025 categories:
+  A01 Broken Access Control           1
+  A03 Software Supply Chain Failures  4
+  A05 Injection                       1
+  A07 Authentication Failures         2
+  none                                2
 
   1. CRITICAL 10.0  [Trivy] CVE-2021-44228
      pom.xml:1
-     CVE-2021-44228  KEV  EPSS 0.944 (top 0.1%)
+     CVE-2021-44228  KEV  EPSS 0.944 (top 0.1%)  A03:2025 Software Supply Chain Failures
      why: in CISA KEV since 2021-12-10, used in ransomware campaigns
      Package: org.apache.logging.log4j:log4j-core Installed Version: 2.14.1 ...
   2. CRITICAL  9.0  [Checkmarx One] CVE-2022-22965 (sca)
      pom.xml:1
-     CVE-2022-22965  KEV  EPSS 0.944 (top 0.1%)
+     CVE-2022-22965  KEV  EPSS 0.944 (top 0.1%)  A03:2025 Software Supply Chain Failures
      why: in CISA KEV since 2022-04-04
      Maven-org.springframework:spring-beans-5.3.17 (CVE-2022-22965)
   3. CRITICAL  9.8  [Trivy] CVE-2022-42889
      pom.xml:1
-     CVE-2022-42889  EPSS 0.850 (top 0.7%)
+     CVE-2022-42889  EPSS 0.850 (top 0.7%)  A03:2025 Software Supply Chain Failures
      ...
 ```
 
@@ -278,13 +286,14 @@ only added, never renamed or removed.
 {
   "format": "fix-first/1",
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
-               "raised", "duplicatesMerged", "suppressed" },
+               "raised", "duplicatesMerged", "suppressed",
+               "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
   "intel":   { "kev": {"version", "cves"} or null,
                "epss": {"scoreDate", "cves", "threshold"} or null },
   "findings": [ {
       "rank", "priority", "severity", "score", "raised",
       "tool", "ruleId", "message", "location": {"uri", "line"},
-      "cves", "cwes",
+      "cves", "cwes", "owaspTop10": [ {"id", "name"} ],
       "kev":  {"cve", "dateAdded", "dueDate", "ransomware"} or null,
       "epss": {"cve", "score", "percentile"} or null,
       "reasons", "reportedBy",
@@ -329,7 +338,8 @@ action, instead of uploading each scanner's file:
 - **The scanner is named.** Code scanning shows every alert as detected by fix-first, so
   the message ends with `Found by Trivy.` (or `Reported by ...` for a merged finding), and
   the rule help says which scanner's rule it is and how its severity was set.
-- CWEs become `external/cwe/cwe-89` tags, which GitHub shows. Suppressed findings are left
+- CWEs become `external/cwe/cwe-89` tags, which GitHub shows, and OWASP categories become
+  `owasp/A05:2025` tags, so code scanning can filter on them (`tag:owasp/A05:2025`). Suppressed findings are left
   out unless `--include-suppressed` is given; then they carry a SARIF `suppressions` entry.
 
 Running `fix-first --format sarif --output fix-first.sarif *.sarif` a second time, the glob
@@ -422,6 +432,46 @@ score is higher than that of 99.9% of all scored CVEs.
 
 The EPSS threshold of 0.1 means "at least a 10% chance of exploitation in the next 30 days".
 Raise it to be stricter, lower it to be more cautious.
+
+## OWASP Top 10 categories
+
+Each finding is labelled with its [OWASP Top 10:2025](https://owasp.org/Top10/2025/)
+category, for example `A05:2025 Injection` for a CWE-89 SQL injection, and the summary counts
+the findings in each, with the category's name (all the test fixtures together):
+
+```text
+OWASP Top 10:2025 categories:
+  A01 Broken Access Control           1
+  A03 Software Supply Chain Failures  6
+  A05 Injection                       2
+  A07 Authentication Failures         2
+  none                                4
+```
+
+The category is a label for reporting and filtering. It never changes a finding's priority
+or its place in the list. The Top 10 is an awareness document, ranked by how many
+applications had a weakness, and OWASP says it is not a ranking of likelihood or impact. So
+whether a weakness is in A01 or A05 says nothing about how dangerous a given finding is;
+KEV and EPSS do.
+
+How a finding gets its category:
+
+- **By its CWEs,** with OWASP's own list of the CWEs mapped to each category: 249 CWEs, taken
+  from the category pages in the [OWASP Top 10 repository](https://github.com/OWASP/Top10).
+  [`owasp-top10-mapping.sh`](.github/scripts/owasp-top10-mapping.sh) regenerates the data
+  file from a given commit there, so the mapping can be checked against its source. A
+  finding with CWEs in two categories gets both.
+- **A vulnerable dependency** (a CVE reported for a package) is CWE-1395, "Dependency on
+  Vulnerable Third-Party Component", which OWASP maps to A03 Software Supply Chain Failures.
+  It also gets the categories of the vulnerability's own CWEs, when the scanner gives them.
+- **A secret** found by a secret scanner is CWE-798, "Use of Hard-coded Credentials", in A07
+  Authentication Failures.
+- A finding without a CWE, such as most infrastructure checks, has no category and is
+  counted as `none`.
+
+Two notes on OWASP's data. The A03 list names "CWE-447 Use of Obsolete Function", but that
+title is CWE-477's, and the A03 text names CWE-477; fix-first maps CWE-477. And OWASP's
+introduction speaks of 248 CWEs, while the ten category lists hold 249 different ones.
 
 ## How duplicates are merged
 

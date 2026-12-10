@@ -4,6 +4,7 @@ import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
+import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
@@ -16,6 +17,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
@@ -99,6 +101,11 @@ public final class TextReport implements ReportFormat {
                             : "%d more suppressed by the scanner, not listed (use --include-suppressed)%n",
                     suppressed.size());
         }
+        // Last in the summary: a label for grouping, not part of the ranking.
+        String owasp = owaspSummary(active);
+        if (!owasp.isEmpty()) {
+            out.println(owasp);
+        }
         out.println();
 
         int rank = 1;
@@ -132,6 +139,8 @@ public final class TextReport implements ReportFormat {
             String top = topShare(r.epssPercentile());
             tags.add("EPSS " + epssScore(r.epss()) + (top.isEmpty() ? "" : " (" + top + ")"));
         }
+        // Last: a label for grouping, after the data the ranking is based on.
+        OwaspTop10.of(r).forEach(c -> tags.add(c.toString()));
         if (!tags.isEmpty()) {
             out.printf("     %s%n", String.join("  ", tags));
         }
@@ -143,6 +152,44 @@ public final class TextReport implements ReportFormat {
             out.printf("     why: %s%s%n", from, String.join("; ", r.reasons()));
         }
         out.printf("     %s%n", oneLine(f.message()));
+    }
+
+    /**
+     * How many findings fall in each OWASP Top 10:2025 category, one category per line with
+     * its name, for example:
+     * <pre>
+     * OWASP Top 10:2025 categories:
+     *   A01 Broken Access Control             4
+     *   A05 Injection                        11
+     *   none                                  3
+     * </pre>
+     * Only categories with findings are listed. A finding in two categories counts in both.
+     * Empty when no finding has a category.
+     */
+    static String owaspSummary(List<RankedFinding> active) {
+        Map<OwaspTop10.Category, Integer> counts = new TreeMap<>();
+        int none = 0;
+        for (RankedFinding r : active) {
+            List<OwaspTop10.Category> categories = OwaspTop10.of(r);
+            if (categories.isEmpty()) {
+                none++;
+            }
+            categories.forEach(c -> counts.merge(c, 1, Integer::sum));
+        }
+        if (counts.isEmpty()) {
+            return "";
+        }
+        Map<String, Integer> rows = new java.util.LinkedHashMap<>();
+        counts.forEach((c, n) -> rows.put(c.id() + " " + c.name(), n));
+        if (none > 0) {
+            rows.put("none", none);
+        }
+        int width = rows.keySet().stream().mapToInt(String::length).max().orElse(0);
+        int digits = String.valueOf(rows.values().stream().mapToInt(Integer::intValue).max().orElse(0)).length();
+        StringBuilder text = new StringBuilder("OWASP Top 10:2025 categories:");
+        rows.forEach((label, n) -> text.append(System.lineSeparator())
+                .append(String.format(Locale.ROOT, "  %-" + width + "s  %" + digits + "d", label, n)));
+        return text.toString();
     }
 
     /** See {@link EpssScores#format(double)}. */

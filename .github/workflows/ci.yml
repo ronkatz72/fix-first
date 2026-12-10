@@ -91,7 +91,7 @@ jobs:
       - name: Lint the bash scripts
         run: |
           set -euo pipefail
-          shellcheck fix-first.sh .github/scripts/fetch-verified.sh
+          shellcheck fix-first.sh .github/scripts/fetch-verified.sh .github/scripts/owasp-top10-mapping.sh
           mkdir -p "$RUNNER_TEMP/lint"
           for i in 0 1; do
             yq ".runs.steps[$i].run" action.yml > "$RUNNER_TEMP/lint/action-$i.sh"

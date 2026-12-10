@@ -127,4 +127,42 @@ class JsonReportTest {
         new JsonReport().write(List.of(), ReportContext.withoutIntel(false), out);
         assertTrue(out.toString(java.nio.charset.StandardCharsets.UTF_8).endsWith("}\n"));
     }
+
+    @Test
+    void writesOwaspCategoriesPerFindingAndCountsAllTen() throws Exception {
+        JsonNode root = json(new JsonReport(), List.of(raisedByKev(), code("sqli", Severity.HIGH, false)), WITH_INTEL);
+
+        JsonNode first = root.get("findings").get(0).get("owaspTop10");
+        assertEquals(1, first.size());
+        assertEquals("A03:2025", first.get(0).get("id").asText());
+        assertEquals("Software Supply Chain Failures", first.get(0).get("name").asText());
+        assertEquals("A05:2025", root.get("findings").get(1).get("owaspTop10").get(0).get("id").asText());
+
+        JsonNode counts = root.get("summary").get("owaspTop10");
+        assertEquals(11, counts.size(), "all ten categories and none");
+        assertEquals(1, counts.get("A03:2025").asInt());
+        assertEquals(1, counts.get("A05:2025").asInt());
+        assertEquals(0, counts.get("A01:2025").asInt());
+        assertEquals(0, counts.get("none").asInt());
+    }
+
+    @Test
+    void aFindingWithoutACategoryHasAnEmptyListAndCountsAsNone() throws Exception {
+        Finding f = new Finding("Checkov", "CKV_AWS_20", Severity.HIGH, null, "public bucket",
+                new Location("main.tf", 1), Set.of(), Set.of(), false);
+        JsonNode root = json(new JsonReport(),
+                List.of(new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of())), WITH_INTEL);
+
+        JsonNode list = root.get("findings").get(0).get("owaspTop10");
+        assertTrue(list.isArray());
+        assertEquals(0, list.size());
+        JsonNode counts = root.get("summary").get("owaspTop10");
+        assertEquals(11, counts.size());
+        assertEquals(1, counts.get("none").asInt());
+        counts.fieldNames().forEachRemaining(k -> {
+            if (!k.equals("none")) {
+                assertEquals(0, counts.get(k).asInt(), k);
+            }
+        });
+    }
 }
