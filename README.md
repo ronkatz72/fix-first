@@ -196,10 +196,15 @@ Example output, for the test fixtures `semgrep.sarif`, `trivy.sarif`, `checkmarx
 
 ```
 10 findings: 5 critical, 3 high, 2 medium, 0 low, 0 info
-OWASP Top 10:2025: A01 1, A03 4, A05 1, A07 2, none 2
 2 known to be exploited (CISA KEV), 0 raised in priority by exploitation data
 Exploitation data: CISA KEV 2026.12.08 (2 CVEs), EPSS 2026-12-08 (4 CVEs, threshold 0.1)
 Order within each level: known exploited (KEV) first, ransomware-related before others, then higher EPSS, then scanner score.
+OWASP Top 10:2025 categories:
+  A01 Broken Access Control           1
+  A03 Software Supply Chain Failures  4
+  A05 Injection                       1
+  A07 Authentication Failures         2
+  none                                2
 
   1. CRITICAL 10.0  [Trivy] CVE-2021-44228
      pom.xml:1
@@ -432,10 +437,15 @@ Raise it to be stricter, lower it to be more cautious.
 
 Each finding is labelled with its [OWASP Top 10:2025](https://owasp.org/Top10/2025/)
 category, for example `A05:2025 Injection` for a CWE-89 SQL injection, and the summary counts
-the findings in each:
+the findings in each, with the category's name (all the test fixtures together):
 
 ```text
-OWASP Top 10:2025: A01 1, A03 6, A05 2, A07 2, none 4
+OWASP Top 10:2025 categories:
+  A01 Broken Access Control           1
+  A03 Software Supply Chain Failures  6
+  A05 Injection                       2
+  A07 Authentication Failures         2
+  none                                4
 ```
 
 The category is a label for reporting and filtering. It never changes a finding's priority

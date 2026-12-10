@@ -86,10 +86,6 @@ public final class TextReport implements ReportFormat {
             out.printf("%d duplicate %s merged: the same issue reported by more than one tool is listed once%n",
                     duplicates, duplicates == 1 ? "report" : "reports");
         }
-        String owasp = owaspSummary(active);
-        if (!owasp.isEmpty()) {
-            out.println(owasp);
-        }
         if (!intelSummary.isEmpty()) {
             long inKev = active.stream().filter(RankedFinding::inKev).count();
             long raised = active.stream().filter(RankedFinding::raised).count();
@@ -104,6 +100,11 @@ public final class TextReport implements ReportFormat {
                             ? "%d more suppressed by the scanner, listed separately at the end%n"
                             : "%d more suppressed by the scanner, not listed (use --include-suppressed)%n",
                     suppressed.size());
+        }
+        // Last in the summary: a label for grouping, not part of the ranking.
+        String owasp = owaspSummary(active);
+        if (!owasp.isEmpty()) {
+            out.println(owasp);
         }
         out.println();
 
@@ -154,29 +155,41 @@ public final class TextReport implements ReportFormat {
     }
 
     /**
-     * How many findings fall in each OWASP Top 10:2025 category, for example
-     * "OWASP Top 10:2025: A01 2, A05 4, none 3". A finding in two categories counts in both.
+     * How many findings fall in each OWASP Top 10:2025 category, one category per line with
+     * its name, for example:
+     * <pre>
+     * OWASP Top 10:2025 categories:
+     *   A01 Broken Access Control             4
+     *   A05 Injection                        11
+     *   none                                  3
+     * </pre>
+     * Only categories with findings are listed. A finding in two categories counts in both.
      * Empty when no finding has a category.
      */
     static String owaspSummary(List<RankedFinding> active) {
-        Map<String, Integer> counts = new TreeMap<>();
+        Map<OwaspTop10.Category, Integer> counts = new TreeMap<>();
         int none = 0;
         for (RankedFinding r : active) {
             List<OwaspTop10.Category> categories = OwaspTop10.of(r);
             if (categories.isEmpty()) {
                 none++;
             }
-            categories.forEach(c -> counts.merge(c.id(), 1, Integer::sum));
+            categories.forEach(c -> counts.merge(c, 1, Integer::sum));
         }
         if (counts.isEmpty()) {
             return "";
         }
-        List<String> parts = new ArrayList<>();
-        counts.forEach((id, n) -> parts.add(id + " " + n));
+        Map<String, Integer> rows = new java.util.LinkedHashMap<>();
+        counts.forEach((c, n) -> rows.put(c.id() + " " + c.name(), n));
         if (none > 0) {
-            parts.add("none " + none);
+            rows.put("none", none);
         }
-        return "OWASP Top 10:2025: " + String.join(", ", parts);
+        int width = rows.keySet().stream().mapToInt(String::length).max().orElse(0);
+        int digits = String.valueOf(rows.values().stream().mapToInt(Integer::intValue).max().orElse(0)).length();
+        StringBuilder text = new StringBuilder("OWASP Top 10:2025 categories:");
+        rows.forEach((label, n) -> text.append(System.lineSeparator())
+                .append(String.format(Locale.ROOT, "  %-" + width + "s  %" + digits + "d", label, n)));
+        return text.toString();
     }
 
     /** See {@link EpssScores#format(double)}. */

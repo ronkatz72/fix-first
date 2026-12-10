@@ -210,7 +210,9 @@ class TextReportTest {
         Finding other = new Finding("Semgrep OSS", "other", Severity.LOW, null, "no CWE",
                 new Location("src/C.java", 7), Set.of(), Set.of(), false);
         String out = render(List.of(sqli, xss, other), false);
-        assertTrue(out.contains("OWASP Top 10:2025: A05 2, none 1"), out);
+        assertTrue(out.contains("OWASP Top 10:2025 categories:" + System.lineSeparator()
+                + "  A05 Injection  2" + System.lineSeparator()
+                + "  none           1" + System.lineSeparator()), out);
         assertTrue(out.contains("CWE-89  A05:2025 Injection"), out);
     }
 
