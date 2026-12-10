@@ -136,21 +136,25 @@ jobs:
           cmp "$REPORT" "$RUNNER_TEMP/direct.sarif"
           echo "action report: $(jq '.runs[0].results | length' "$REPORT") results, same as the jar"
 
-      - name: Run the action with a pattern that matches nothing
-        id: no-match
-        continue-on-error: true
-        uses: ./
+      # The action's own script, run directly so its expected error does not show up as a red
+      # annotation on every run: a pattern that matches nothing must fail with a clear message.
+      - name: The action rejects a pattern that matches nothing
         env:
           FIX_FIRST_OFFLINE: "1"
-        with:
-          jar: target/fix-first.jar
-          sarif: no-such-dir/*.sarif
-
-      - name: Check that it failed
-        if: steps.no-match.outcome != 'failure'
+          FIX_FIRST_JAR: target/fix-first.jar
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+          SARIF: no-such-dir/*.sarif
+          FORMAT: text
+          OUTPUT: ""
+          ARGS: ""
+          SCRIPT: ${{ github.workspace }}/fix-first.sh
         run: |
-          echo "::error::the action accepted a pattern that matches nothing"
-          exit 1
+          yq '.runs.steps[1].run' action.yml > "$RUNNER_TEMP/rank.sh"
+          if bash "$RUNNER_TEMP/rank.sh" > "$RUNNER_TEMP/no-match.txt" 2>&1; then
+            echo "::error::the action accepted a pattern that matches nothing"; exit 1
+          fi
+          sed 's/^::error:://' "$RUNNER_TEMP/no-match.txt"
+          grep -q "no file matches 'no-such-dir/\*.sarif'" "$RUNNER_TEMP/no-match.txt"
 
       # Same scans, ranked with today's real CISA KEV catalog and EPSS scores, downloaded by
       # the wrapper scripts. The report is shown on the run's summary page. A feed outage
