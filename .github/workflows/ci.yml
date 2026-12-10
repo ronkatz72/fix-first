@@ -205,6 +205,78 @@ jobs:
           pwsh -NoProfile -File ./fix-first.ps1 src/test/resources/sarif/trivy.sarif | tee "$RUNNER_TEMP/pwsh.txt"
           grep -q "Exploitation data: CISA KEV" "$RUNNER_TEMP/pwsh.txt"
 
+  # macOS: the bash wrapper, the PowerShell wrapper (PowerShell 7) and the action, on the
+  # bash that macOS runners have. Many developers work on a Mac.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Versions
+        run: |
+          sw_vers
+          bash --version | head -1
+          command -v bash
+          java -version 2>&1 | head -1
+
+      - name: Build and test
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
+      - name: Prepare fixture data
+        run: |
+          mkdir -p "$RUNNER_TEMP/fix-first-data"
+          cp src/test/resources/intel/kev.json "$RUNNER_TEMP/fix-first-data/kev.json"
+          gzip -c src/test/resources/intel/epss.csv > "$RUNNER_TEMP/fix-first-data/epss.csv.gz"
+          mkdir -p "My Scans/sub dir" "report dir"
+          cp src/test/resources/sarif/trivy.sarif "My Scans/trivy scan.sarif"
+          cp src/test/resources/sarif/gitleaks.sarif src/test/resources/sarif/grype.sarif "My Scans/sub dir/"
+
+      - name: Test both wrapper scripts offline
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+        run: |
+          set -euo pipefail
+          for runner in "./fix-first.sh" "pwsh -NoProfile -File ./fix-first.ps1"; do
+            echo "== $runner"
+            $runner src/test/resources/sarif/trivy.sarif | tee "$RUNNER_TEMP/out.txt"
+            grep -q "1 known to be exploited (CISA KEV)" "$RUNNER_TEMP/out.txt"
+            grep -q "EPSS 0.944 (top 0.1%)" "$RUNNER_TEMP/out.txt"
+          done
+
+      - name: Run the action
+        id: action
+        uses: ./
+        env:
+          FIX_FIRST_OFFLINE: "1"
+        with:
+          jar: target/fix-first.jar
+          output: report dir/fix first.sarif
+          sarif: |
+            My Scans/trivy scan.sarif
+            My Scans/**/g*.sarif
+
+      - name: Check the action's report
+        env:
+          REPORT: ${{ steps.action.outputs.report }}
+        run: |
+          set -euo pipefail
+          cd src/test/resources/sarif
+          java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" --format sarif \
+            --kev "$RUNNER_TEMP/fix-first-data/kev.json" --epss "$RUNNER_TEMP/fix-first-data/epss.csv.gz" \
+            --output "$RUNNER_TEMP/direct.sarif" trivy.sarif gitleaks.sarif grype.sarif
+          cmp "$GITHUB_WORKSPACE/$REPORT" "$RUNNER_TEMP/direct.sarif"
+          echo "The action's report on macOS is identical to running the jar."
+
   # Windows: build with mvnw.cmd and run the PowerShell wrapper under both Windows
   # PowerShell 5.1 (what a stock Windows machine has) and PowerShell 7.
   windows:

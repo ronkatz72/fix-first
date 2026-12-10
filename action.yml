@@ -108,8 +108,10 @@ runs:
         set -euo pipefail
         shopt -s globstar nullglob
 
-        # GitHub-hosted runners have Java 21 installed but may default to an older one.
-        for home in "${JAVA_HOME_21_X64:-}" "${JAVA_HOME_21_ARM64:-}"; do
+        # GitHub-hosted runners have Java 21 installed but may default to an older one. Its
+        # variable is JAVA_HOME_21_X64, JAVA_HOME_21_ARM64 or JAVA_HOME_21_arm64, by runner.
+        for var in $(compgen -v | grep '^JAVA_HOME_21_' || true); do
+          home="${!var}"
           [[ -n "$home" ]] || continue
           # On Windows the variable holds a C:\ path; bash needs /c/... in PATH.
           command -v cygpath >/dev/null && home="$(cygpath -u "$home")"
