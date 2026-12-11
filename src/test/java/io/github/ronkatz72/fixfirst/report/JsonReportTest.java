@@ -165,4 +165,39 @@ class JsonReportTest {
             }
         });
     }
+
+    @Test
+    void writesTheSameFingerprintAsTheSarifReport() throws Exception {
+        List<RankedFinding> ranked = List.of(raisedByKev(), code("sqli", Severity.HIGH, false));
+        JsonNode root = json(new JsonReport(), ranked, WITH_INTEL);
+        JsonNode sarif = json(new SarifReport(), ranked, WITH_INTEL);
+
+        for (int i = 0; i < ranked.size(); i++) {
+            JsonNode fingerprints = root.get("findings").get(i).get("fingerprints");
+            assertEquals(1, fingerprints.size());
+            String value = fingerprints.get("fixFirst/v1").asText();
+            assertEquals(SarifReport.fingerprint(ranked.get(i).finding()), value);
+            assertEquals(64, value.length(), "SHA-256 in hex");
+            assertEquals(value, sarif.get("runs").get(0).get("results").get(i)
+                    .get("partialFingerprints").get("fixFirst/v1").asText());
+        }
+    }
+
+    @Test
+    void theFingerprintDoesNotDependOnRankOrPriority() throws Exception {
+        RankedFinding sqli = code("sqli", Severity.HIGH, false);
+        RankedFinding raised = new RankedFinding(sqli.finding(), Severity.CRITICAL, null, null, null, null,
+                List.of("raised for the test"));
+        JsonNode alone = json(new JsonReport(), List.of(sqli), WITH_INTEL);
+        JsonNode second = json(new JsonReport(), List.of(raisedByKev(), raised), WITH_INTEL);
+
+        assertEquals(alone.get("findings").get(0).get("fingerprints"),
+                second.get("findings").get(1).get("fingerprints"));
+    }
+
+    @Test
+    void suppressedFindingsHaveAFingerprintToo() throws Exception {
+        JsonNode root = json(new JsonReport(), List.of(code("b", Severity.HIGH, true)), ReportContext.withoutIntel(true));
+        assertTrue(root.get("suppressed").get(0).get("fingerprints").has("fixFirst/v1"));
+    }
 }

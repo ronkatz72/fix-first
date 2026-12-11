@@ -142,6 +142,9 @@ public final class JsonReport implements ReportFormat {
         node.put("ruleId", f.ruleId());
         node.put("message", f.message());
         node.set("location", location(f));
+        // The same identity as the SARIF report's partialFingerprints, keyed by version, so a
+        // later version can be added next to this one without breaking scripts that use it.
+        node.putObject("fingerprints").put(SarifReport.FINGERPRINT, SarifReport.fingerprint(f));
         node.set("cves", strings(new TreeSet<>(f.cves())));
         node.set("cwes", strings(new TreeSet<>(f.cwes())));
         ArrayNode owasp = node.putArray("owaspTop10");
