@@ -91,6 +91,50 @@ jobs:
           subject-path: dist/fix-first-${{ inputs.version }}.jar
 
       # The release notes are generated from the merged pull requests since the last release.
+      # The notes open with the action pinned by the commit SHA this release is built from:
+      # the tag points at the same commit, but a SHA cannot be moved, and the README cannot
+      # carry the SHA of the commit it is in. Then how to check the jar; then the generated
+      # list of merged pull requests.
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          jar_sha256=$(cut -d' ' -f1 dist/SHA256SUMS)
+          fence='```'
+          cat > dist/NOTES.md <<EOF
+          ## Use in a workflow
+
+          Pinned by the commit this release was built from, which cannot be moved:
+
+          ${fence}yaml
+          - uses: $GITHUB_REPOSITORY@$GITHUB_SHA # v$VERSION
+            with:
+              sarif: |
+                semgrep.sarif
+                trivy.sarif
+          ${fence}
+
+          ## Check the jar
+
+          SHA-256: \`$jar_sha256\`
+
+          Built by this repository's release workflow from \`main\` (needs the GitHub CLI):
+
+          ${fence}bash
+          gh attestation verify fix-first-$VERSION.jar --repo $GITHUB_REPOSITORY \\
+              --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml
+          ${fence}
+
+          Or rebuild it yourself with Java 21 and compare the SHA-256:
+
+          ${fence}bash
+          git clone -c core.autocrlf=false https://github.com/$GITHUB_REPOSITORY.git && cd fix-first
+          git checkout v$VERSION && ./mvnw package -DskipTests
+          sha256sum target/fix-first.jar
+          ${fence}
+
+          EOF
+          cat dist/NOTES.md
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,5 +144,6 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "fix-first $VERSION" \
+            --notes-file dist/NOTES.md \
             --generate-notes \
             "dist/fix-first-$VERSION.jar" dist/SHA256SUMS

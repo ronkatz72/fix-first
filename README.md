@@ -28,7 +28,7 @@ permissions:
 steps:
   # ... your scanners, writing semgrep.sarif, trivy.sarif, gitleaks.sarif ...
 
-  - uses: ronkatz72/fix-first@v0.2.2
+  - uses: ronkatz72/fix-first@v0.2.3
     with:
       sarif: |
         semgrep.sarif
@@ -48,6 +48,8 @@ fetches today's KEV and EPSS data. It runs on Linux, Windows and macOS runners.
 
 For production, pin actions to a full commit SHA rather than a tag. This repository's
 release tags cannot be moved or deleted, but that is a promise you would be taking on trust.
+Each [release](https://github.com/ronkatz72/fix-first/releases) page opens with the `uses:`
+line pinned by its commit SHA, ready to copy, and the commands to verify the jar.
 See [GitHub Action](#github-action) for all inputs, and the
 [live demo repository](https://github.com/ronkatz72/fix-first-vulnerable-demo) for the
 alerts it produces.
@@ -119,7 +121,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```bash
-gh attestation verify fix-first-0.2.2.jar --repo ronkatz72/fix-first \
+gh attestation verify fix-first-0.2.3.jar --repo ronkatz72/fix-first \
     --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
@@ -133,13 +135,13 @@ can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
-git checkout v0.2.2
+git checkout v0.2.3
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
 ```powershell
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
-git checkout v0.2.2
+git checkout v0.2.3
 .\mvnw.cmd package -DskipTests
 Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 ```
@@ -286,7 +288,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.2.2
+- uses: ronkatz72/fix-first@<commit SHA> # v0.2.3
   with:
     sarif: |
       semgrep.sarif
