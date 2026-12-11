@@ -159,7 +159,7 @@ handled:
 
 CI builds every commit twice and checks that the jars are identical, and the
 [Action check](.github/workflows/action-check.yml) workflow rebuilds the current release from
-its tag every week, on Linux and on Windows, and compares it with SHA256SUMS. Version 0.1.0
+its tag every week, on Linux, Windows and macOS, and compares it with SHA256SUMS. Version 0.1.0
 cannot be reproduced byte for byte, and 0.2.0 only on Linux and macOS: on Windows its
 `pom.properties` comes out with CRLF line endings, which 0.2.1 fixes.
 
