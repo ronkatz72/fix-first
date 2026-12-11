@@ -2,7 +2,7 @@ name: Action check
 
 # The GitHub Action as users run it: it downloads the release jar, verifies its build
 # attestation and ranks a sample scan with today's KEV and EPSS data. And the release jar
-# rebuilt from its tag, on Linux and on Windows, must have the SHA-256 in SHA256SUMS.
+# rebuilt from its tag, on Linux, Windows and macOS, must have the SHA-256 in SHA256SUMS.
 #
 # CI tests the action with a locally built jar; only this workflow covers the download and
 # the attestation check. It depends on GitHub Releases, Sigstore and the data feeds, so it
