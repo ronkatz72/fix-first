@@ -2,7 +2,7 @@ package io.github.ronkatz72.fixfirst.report;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
+import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
@@ -12,11 +12,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,7 +51,6 @@ public final class SarifReport implements ReportFormat {
     public static final String TOOL_NAME = "fix-first";
 
     static final String SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json";
-    static final String FINGERPRINT = "fixFirst/v1";
     private static final String INFORMATION_URI = "https://github.com/ronkatz72/fix-first";
 
     /** Use {@link ReportFormat#named}. */
@@ -174,7 +169,7 @@ public final class SarifReport implements ReportFormat {
                 physical.putObject("region").put("startLine", f.location().startLine());
             }
         });
-        result.putObject("partialFingerprints").put(FINGERPRINT, fingerprint(f));
+        result.putObject("partialFingerprints").put(Fingerprint.V1, Fingerprint.v1(f));
         if (f.suppressed()) {
             ObjectNode suppression = result.putArray("suppressions").addObject();
             suppression.put("kind", "external");
@@ -258,33 +253,6 @@ public final class SarifReport implements ReportFormat {
             return Optional.of(new URI(p.startsWith("//") ? "file" : null, null, p, null).toASCIIString());
         } catch (URISyntaxException e) {
             return Optional.empty();
-        }
-    }
-
-    /** A stable identity for the finding across runs, independent of its rank. */
-    static String fingerprint(Finding f) {
-        List<String> parts = new ArrayList<>();
-        Optional<PackageRef> pkg = PackageRef.fromMessage(f.message());
-        if (!f.cves().isEmpty() && pkg.isPresent()) {
-            String path = f.location().uri().replace('\\', '/');
-            parts.add("dependency");
-            parts.add(String.join(",", new TreeSet<>(f.cves())));
-            parts.add(pkg.get().artifact());
-            parts.add(pkg.get().version());
-            parts.add(path.substring(path.lastIndexOf('/') + 1));
-        } else {
-            parts.add("finding");
-            parts.add(f.tool());
-            parts.add(f.ruleId());
-            parts.add(f.location().uri());
-            parts.add(Integer.toString(f.location().startLine()));
-        }
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256")
-                    .digest(String.join("\u0000", parts).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is required of every Java platform", e);
         }
     }
 }

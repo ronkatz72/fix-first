@@ -2,6 +2,7 @@ package io.github.ronkatz72.fixfirst.report;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Location;
@@ -176,7 +177,7 @@ class JsonReportTest {
             JsonNode fingerprints = root.get("findings").get(i).get("fingerprints");
             assertEquals(1, fingerprints.size());
             String value = fingerprints.get("fixFirst/v1").asText();
-            assertEquals(SarifReport.fingerprint(ranked.get(i).finding()), value);
+            assertEquals(Fingerprint.v1(ranked.get(i).finding()), value);
             assertEquals(64, value.length(), "SHA-256 in hex");
             assertEquals(value, sarif.get("runs").get(0).get("results").get(i)
                     .get("partialFingerprints").get("fixFirst/v1").asText());
