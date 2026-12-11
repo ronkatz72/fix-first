@@ -6,7 +6,7 @@
 
     <groupId>io.github.ronkatz72</groupId>
     <artifactId>fix-first</artifactId>
-    <version>0.2.2</version>
+    <version>0.2.3</version>
     <packaging>jar</packaging>
 
     <name>fix-first</name>
@@ -28,7 +28,7 @@
         <!-- Reproducible build: every file in the jar gets this time instead of the build
              time, so building the same commit again gives a byte-identical jar. Set it to the
              release date when preparing a release. -->
-        <project.build.outputTimestamp>2026-12-10T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-11T00:00:00Z</project.build.outputTimestamp>
 
         <jackson.version>2.23.0</jackson.version>
         <junit.version>6.1.3</junit.version>
