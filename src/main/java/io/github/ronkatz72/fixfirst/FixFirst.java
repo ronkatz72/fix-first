@@ -306,15 +306,8 @@ public final class FixFirst {
             replace(temp, target, err);
         } catch (IOException e) {
             deleteQuietly(temp);
-            // Put the previous report back under its name, so a later step still finds it.
-            kept.ifPresent(k -> {
-                try {
-                    Files.move(k, target);
-                } catch (IOException ignored) {
-                    err.println("note: the previous report is still at " + TextReport.clean(k.toString()));
-                }
-            });
             error(err, "cannot write " + shown + ": " + reason(e));
+            kept.ifPresent(k -> restorePrevious(k, target, err));
             return EXIT_OUTPUT_ERROR;
         }
         // On standard error, like the warnings: standard output stays the report's alone.
@@ -406,6 +399,24 @@ public final class FixFirst {
             err.println("note: this file system cannot replace " + TextReport.clean(target.toString())
                     + " in one step; replacing it in two");
             Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /**
+     * After the new report could not be put in place, moves the previous one back from its
+     * dated name, so a later step still finds a report under {@code target}, and says where
+     * the previous report is either way.
+     *
+     * <p>Without REPLACE_EXISTING on purpose: {@code target} should be free at this point,
+     * and if something is there after all, it is not overwritten.
+     */
+    static void restorePrevious(Path kept, Path target, PrintStream err) {
+        try {
+            Files.move(kept, target);
+            err.println("note: the previous report is back at " + TextReport.clean(target.toString()));
+        } catch (IOException e) {
+            err.println("note: the previous report could not be moved back (" + reason(e)
+                    + "); it is at " + TextReport.clean(kept.toString()));
         }
     }
 

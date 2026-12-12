@@ -572,4 +572,31 @@ class FixFirstTest {
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("no such directory"), err.toString(StandardCharsets.UTF_8));
         assertTrue(names(dir).isEmpty());
     }
+
+    @Test
+    void restorePreviousMovesTheKeptReportBackAndSaysSo(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Path kept = Files.writeString(dir.resolve("fix-first.sarif.2026-12-12T11-00-00"), "previous");
+
+        FixFirst.restorePrevious(kept, report, new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        assertEquals("previous", Files.readString(report));
+        assertFalse(Files.exists(kept));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("the previous report is back at " + report),
+                err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void restorePreviousNeverOverwritesAndSaysWhereThePreviousReportIs(@TempDir Path dir) throws Exception {
+        Path report = Files.writeString(dir.resolve("fix-first.sarif"), "something else");
+        Path kept = Files.writeString(dir.resolve("fix-first.sarif.2026-12-12T11-00-00"), "previous");
+
+        FixFirst.restorePrevious(kept, report, new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        assertEquals("something else", Files.readString(report), "not overwritten");
+        assertEquals("previous", Files.readString(kept));
+        String note = err.toString(StandardCharsets.UTF_8);
+        assertTrue(note.contains("the previous report could not be moved back (file already exists); it is at " + kept),
+                note);
+    }
 }
