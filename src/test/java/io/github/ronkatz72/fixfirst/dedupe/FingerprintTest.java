@@ -97,6 +97,10 @@ class FingerprintTest {
         Map<Finding, String> before = Fingerprint.v2(List.of(second, first));
 
         assertNotEquals(before.get(first), before.get(second));
+        // Numbered by line, not by the order the scanner listed them: the finding on line 10 is
+        // #1, the value a lone finding gets, though it came second in the list.
+        assertEquals(v2(semgrep(10)), before.get(first));
+        assertNotEquals(v2(semgrep(20)), before.get(second));
         // Five lines added above both: each keeps its value.
         Finding firstMoved = semgrep(15);
         Finding secondMoved = semgrep(25);
