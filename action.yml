@@ -50,6 +50,12 @@ inputs:
   token:
     description: Token used to check the attestation. Needs no permissions on your repository.
     default: ${{ github.token }}
+  summary:
+    description: >
+      Show the start of the report (the summary and the first 20 findings) on the workflow
+      run's page, true or false. Works without code scanning, so also in private repositories
+      without a code scanning license.
+    default: "true"
 
 outputs:
   report:
@@ -103,9 +109,15 @@ runs:
         FORMAT: ${{ inputs.format }}
         OUTPUT: ${{ inputs.output }}
         ARGS: ${{ inputs.args }}
+        SUMMARY: ${{ inputs.summary }}
         SCRIPT: ${{ github.action_path }}/fix-first.sh
       run: |
         set -euo pipefail
+        SUMMARY="${SUMMARY:-true}"
+        case "$SUMMARY" in
+          true|false) ;;
+          *) echo "::error::summary must be true or false, got '$SUMMARY'"; exit 1 ;;
+        esac
         shopt -s nullglob
         # ** needs bash 4. macOS ships bash 3.2, so there a pattern with ** is an error (below);
         # plain wildcards and file names work everywhere.
@@ -164,5 +176,72 @@ runs:
         bash "$SCRIPT" "${options[@]}" ${extra[@]+"${extra[@]}"} -- "${files[@]}" || status=$?
         if (( status == 0 || status == 5 )); then
           echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
+        fi
+
+        # The start of the report on the run's page, also when --fail-on failed the run: that
+        # is when it is needed most.
+        if [[ "$SUMMARY" == true && -n "${GITHUB_STEP_SUMMARY:-}" ]] && (( status == 0 || status == 5 )); then
+          text="$RUNNER_TEMP/fix-first-summary.txt"
+          meta="$RUNNER_TEMP/fix-first-summary.meta"
+          if [[ "$FORMAT" == text && -n "$OUTPUT" ]]; then
+            cp "$OUTPUT" "$text"
+          else
+            # A second run for people, in text format, with the data the first run fetched
+            # (offline: the same KEV and EPSS files). Options about the report file are left
+            # out; its exit code and warnings were already reported by the first run.
+            again=()
+            skip=0
+            for arg in ${extra[@]+"${extra[@]}"}; do
+              if (( skip )); then skip=0; continue; fi
+              case "$arg" in
+                --output|--format) skip=1 ;;
+                --output=*|--format=*|--keep-previous) ;;
+                *) again+=("$arg") ;;
+              esac
+            done
+            # The jar reads KEV and EPSS from the cache the first run filled, so offline means
+            # the same data. If this run fails anyway, the log says why instead of staying silent.
+            again_status=0
+            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format text ${again[@]+"${again[@]}"} -- "${files[@]}" \
+              > "$text" 2> "$text.err" || again_status=$?
+            if (( again_status != 0 && again_status != 5 )); then
+              echo "fix-first: no summary on the run's page; the text report failed (exit $again_status):"
+              head -n 5 "$text.err"
+              : > "$text"
+            fi
+          fi
+          if [[ ! -s "$text" ]]; then
+            echo "fix-first: no summary on the run's page; the text report is empty"
+          else
+            # Scanner messages are untrusted: inside a code block, Markdown is not rendered, so
+            # a finding cannot add links or remote images to the page. The fence is longer than
+            # any run of backticks in the text, so no message can close the block early.
+            longest=$({ grep -o '`*' "$text" || true; } | awk '{ if (length > n) n = length } END { print n + 0 }')
+            fence='```'
+            while (( ${#fence} <= longest )); do fence="$fence\`"; done
+            {
+              echo "### fix-first"
+              echo
+              echo "${fence}text"
+              # The summary and the first 20 findings (numbered lines such as " 21. CRITICAL"),
+              # cut at a line boundary below 60,000 characters, so the closing fence always
+              # starts its own line. $meta gets how many findings were shown, and whether it cut.
+              # The path goes through the environment: awk -v would read the backslashes of a
+              # Windows path such as D:\a\_temp as escape sequences.
+              META="$meta" awk -v max=60000 '
+                /^ *[0-9]+\. [A-Z]+ / { if (++n > 20) { cut = 1; exit } }
+                { size += length($0) + 1; if (size > max) { cut = 1; exit } }
+                /^ *[0-9]+\. [A-Z]+ / { shown = n }
+                { print }
+                END { print shown + 0, cut + 0 > ENVIRON["META"] }' "$text"
+              echo "$fence"
+              read -r shown cut < "$meta"
+              if (( cut )); then
+                total=$(head -n 1 "$text" | awk '{ print $1 }')
+                echo
+                echo "Showing the first $shown of $total findings. The full report is in the action's report file."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
         fi
         exit "$status"

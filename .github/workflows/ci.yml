@@ -196,6 +196,50 @@ jobs:
           grep -qx "report=$OUTPUT" "$GITHUB_OUTPUT"
           echo "report: $(jq '.runs[0].results | length' "$OUTPUT") results, exit code $status"
 
+      # The summary on the run's page: the first 20 findings, and a scanner message that tries
+      # to close the code block or add a link stays inside it. Run directly, to read the file.
+      - name: The action's summary shows the first 20 findings and contains hostile messages
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_JAR: target/fix-first.jar
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+          SARIF: ${{ runner.temp }}/many.sarif
+          FORMAT: sarif
+          OUTPUT: ${{ runner.temp }}/many-report.sarif
+          ARGS: ""
+          SCRIPT: ${{ github.workspace }}/fix-first.sh
+        run: |
+          jq -n '{version: "2.1.0", runs: [{tool: {driver: {name: "Semgrep OSS", rules: []}},
+            results: [range(25) | {ruleId: "rule-\(.)", level: "error",
+              message: {text: (if . == 0 then "evil ```` close ``` ![x](https://example.com/p.png) [link](https://example.com)" else "finding \(.)" end)},
+              locations: [{physicalLocation: {artifactLocation: {uri: "src/F\(.).java"}, region: {startLine: (. + 1)}}}]}]}]}' > "$SARIF"
+          yq '.runs.steps[1].run' action.yml > "$RUNNER_TEMP/rank.sh"
+          summary="$RUNNER_TEMP/summary.md"
+          GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
+          cat "$summary"
+          fence=$(grep -m1 -oE '^`{3,}' "$summary")
+          [[ ${#fence} -ge 5 ]] || { echo "::error::the fence must be longer than the message's backtick runs, is '$fence'"; exit 1; }
+          [[ $(grep -cx "$fence" "$summary") == 1 ]] || { echo "::error::the block must close only once"; exit 1; }
+          # The hostile line is between the opening and the closing fence.
+          awk -v f="$fence" 'index($0, f) == 1 { inside = !inside; next } /evil/ { found = inside } END { exit !found }' "$summary"
+          grep -q "Showing the first 20 of 25 findings" "$summary"
+          if grep -qE '^ *21\. ' "$summary"; then echo "::error::more than 20 findings shown"; exit 1; fi
+          # Very long findings: cut at a line boundary, the block still closes on its own line,
+          # and the note gives how many findings were actually shown.
+          jq -n '{version: "2.1.0", runs: [{tool: {driver: {name: "Semgrep OSS", rules: []}},
+            results: [range(20) | {ruleId: "rule-\(.)", level: "error", message: {text: "finding \(.)"},
+              locations: [{physicalLocation: {artifactLocation: {uri: ("src/" + ("d" * 5000) + "/F\(.).java")}, region: {startLine: (. + 1)}}}]}]}]}' > "$SARIF"
+          rm "$summary"
+          GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
+          [[ $(grep -cx '```' "$summary") == 1 ]] || { echo "::error::the block does not close on its own line"; exit 1; }
+          grep -E "Showing the first [0-9]+ of 20 findings" "$summary"
+          if grep -q "Showing the first 20 of 20" "$summary"; then echo "::error::the size cut was not applied"; exit 1; fi
+          (( $(wc -c < "$summary") < 65000 )) || { echo "::error::the summary is too large"; exit 1; }
+          # summary: false writes nothing.
+          rm "$summary"
+          SUMMARY=false GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
+          [[ ! -e "$summary" ]] || { echo "::error::summary: false wrote a summary"; exit 1; }
+
       # Same scans, ranked with today's real CISA KEV catalog and EPSS scores, downloaded by
       # the wrapper scripts. The report is shown on the run's summary page. A feed outage
       # must not fail the build, hence continue-on-error; the steps above cover the logic.

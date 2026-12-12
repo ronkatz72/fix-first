@@ -44,7 +44,10 @@ steps:
 Each issue becomes one code scanning alert, with fix-first's priority as its severity and
 the reason in its message, for example *"fix-first: critical (raised from high). In CISA KEV
 since 2023-03-10. Found by Trivy."* The action downloads the release jar, checks its signed build attestation and
-fetches today's KEV and EPSS data. It runs on Linux, Windows and macOS runners.
+fetches today's KEV and EPSS data. It runs on Linux, Windows and macOS runners. From the
+release after 0.2.3 the start of the report is also shown on the workflow run's page, which
+needs no code scanning: useful in a private repository, where code scanning needs a GitHub
+license.
 
 For production, pin actions to a full commit SHA rather than a tag. This repository's
 release tags cannot be moved or deleted, but that is a promise you would be taking on trust.
@@ -320,6 +323,7 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
 | `version` | the action's release | Release to download. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
+| `summary` | `true` | Show the start of the report, its summary and first 20 findings, on the workflow run's page (in releases after 0.2.3). This needs no code scanning, so it also works in private repositories without a code scanning license. Scanner messages go into a code block, so they cannot add links or images to the page. `false` turns it off. |
 
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
