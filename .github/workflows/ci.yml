@@ -367,6 +367,11 @@ jobs:
             foreach ($expected in '1 known to be exploited (CISA KEV)', 'EPSS 0.944 (top 0.1%)') {
               if (-not $out.Contains($expected)) { throw "$shell output is missing: $expected" }
             }
+            # --fail-on: the wrapper must pass the jar's exit code 5 through, with the report.
+            $out = & $shell -NoProfile -ExecutionPolicy Bypass -File .\fix-first.ps1 --fail-on critical src\test\resources\sarif\trivy.sarif | Out-String
+            if ($LASTEXITCODE -ne 5) { throw "$shell with --fail-on exited with $LASTEXITCODE, expected 5" }
+            if (-not $out.Contains('3 findings:')) { throw "$shell with --fail-on wrote no report" }
+            Write-Host "$shell --fail-on critical: exit code 5, report written"
           }
 
       # The GitHub Action under Git Bash on Windows, with the jar just built and fixture data.
