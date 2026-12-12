@@ -50,7 +50,7 @@ class SarifReportTest {
                 .get("artifactLocation").get("uri").asText());
         assertEquals(12, result.get("locations").get(0).get("physicalLocation").get("region").get("startLine").asInt());
         assertEquals("critical", result.get("properties").get("priority").asText());
-        assertEquals(64, result.get("partialFingerprints").get(Fingerprint.V1).asText().length());
+        assertEquals(64, result.get("partialFingerprints").get(Fingerprint.V2).asText().length());
     }
 
     @Test

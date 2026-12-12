@@ -404,15 +404,15 @@ only added, never renamed or removed.
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:
 
-- `fixFirst/v1` is the identity in the SARIF report (see [stable identity](#sarif)). For a
-  code finding it includes the line, so adding a line above the finding changes it.
-- `fixFirst/v2` does not depend on the line. A dependency gets the same value as in v1. Any
+- `fixFirst/v1` includes the line of a code finding, so adding a line above the finding
+  changes it. It was the SARIF report's identity up to 0.3.0.
+- `fixFirst/v2` does not depend on the line, and is the SARIF report's identity (see
+  [stable identity](#sarif)). A dependency gets the same value as in v1. Any
   other finding gets tool, rule and file, plus the scanner's own line-independent identity
   when it gives one (CodeQL's `primaryLocationLineHash`, or SARIF `fingerprints` such as
   Semgrep's), and otherwise the message. Findings that are still alike, such as one rule twice
-  in a file with the same message, are numbered by their order in the file. v2 is for
-  comparing reports ([#26](https://github.com/ronkatz72/fix-first/issues/26)); the SARIF
-  report keeps v1, because code scanning tracks each alert's history by it.
+  in a file with the same message, are numbered by their order in the file. v2 is also what
+  comparing reports will use ([#26](https://github.com/ronkatz72/fix-first/issues/26)).
 
 For example, the known-exploited dependency findings with their KEV due dates:
 
@@ -435,9 +435,13 @@ action, instead of uploading each scanner's file:
   the same band, otherwise the middle of the band is used (9.5, 8.0, 5.5, 2.0).
 - **One rule per priority.** GitHub reads the severity from the rule, so when findings of the
   same rule end up with different priorities, the rule is split: `sqli/high`, `sqli/medium`.
-- **Stable identity.** Each result has a `fixFirst/v1` fingerprint: for a dependency, the
-  CVEs, package, version and manifest file name; otherwise the tool, rule, file and line.
-  The same vulnerability keeps its fingerprint when another scanner reports it next time.
+- **Stable identity.** Each result has a `fixFirst/v2` fingerprint: for a dependency, the
+  CVEs, package, version and manifest file name; otherwise the tool, rule and file, plus the
+  scanner's own identity or the message, but not the line (see [JSON](#json)). The same
+  vulnerability keeps its fingerprint when another scanner reports it next time, and a code
+  finding keeps its alert, with its history, when lines are added above it. Up to 0.3.0 the
+  SARIF report used `fixFirst/v1`, which includes the line; moving to a version with v2,
+  each alert is closed and opened again once.
 - **Why, in the message.** The scanner's message is followed by fix-first's verdict, for
   example `fix-first: critical (raised from high). In CISA KEV since 2023-03-10. Reported by
   Trivy, osv-scanner, grype.` The full ranking data is in each result's `properties`, in the

@@ -36,10 +36,9 @@ import static io.github.ronkatz72.fixfirst.report.JsonReport.NODES;
  *   <li>GitHub reads {@code security-severity} from the rule, not the result, so a rule whose
  *       findings ended up with different priorities is split into one rule per priority
  *       ({@code CVE-2021-44228/critical}).</li>
- *   <li>Each result has a {@code fixFirst/v1} fingerprint, so a finding keeps its identity
- *       from one run to the next even when it moves to another tool or line: for a dependency,
- *       the CVEs, package, version and manifest file name; otherwise the tool, rule, file and
- *       line.</li>
+ *   <li>Each result has a {@code fixFirst/v2} fingerprint, so a finding keeps its identity
+ *       from one run to the next even when it moves to another tool or line (see
+ *       {@link Fingerprint#v2}).</li>
  *   <li>The message is the scanner's, followed by why fix-first ranked it as it did and which
  *       tools reported it. All ranking data is also in the result's {@code properties}, in the
  *       same layout as the JSON report's findings.</li>
@@ -170,10 +169,10 @@ public final class SarifReport implements ReportFormat {
                 physical.putObject("region").put("startLine", f.location().startLine());
             }
         });
-        // Only v1: code scanning keeps each alert's history by these values, and adding or
-        // switching to v2 would change the identity of alerts that are already uploaded.
-        // v2 is in the properties, with the rest of the JSON report's fields.
-        result.putObject("partialFingerprints").put(Fingerprint.V1, Fingerprint.v1(f));
+        // Code scanning keeps each alert's history by this value. v2 does not change when a line
+        // is added above a code finding, so the alert, and any decision recorded on it, stays.
+        // One key only: the alert's identity should not depend on how keys are combined.
+        result.putObject("partialFingerprints").put(Fingerprint.V2, v2.get(f));
         if (f.suppressed()) {
             ObjectNode suppression = result.putArray("suppressions").addObject();
             suppression.put("kind", "external");
