@@ -28,7 +28,7 @@ permissions:
 steps:
   # ... your scanners, writing semgrep.sarif, trivy.sarif, gitleaks.sarif ...
 
-  - uses: ronkatz72/fix-first@v0.2.3
+  - uses: ronkatz72/fix-first@v0.3.0
     with:
       sarif: |
         semgrep.sarif
@@ -44,10 +44,9 @@ steps:
 Each issue becomes one code scanning alert, with fix-first's priority as its severity and
 the reason in its message, for example *"fix-first: critical (raised from high). In CISA KEV
 since 2023-03-10. Found by Trivy."* The action downloads the release jar, checks its signed build attestation and
-fetches today's KEV and EPSS data. It runs on Linux, Windows and macOS runners. From the
-release after 0.2.3 the start of the report is also shown on the workflow run's page, which
-needs no code scanning: useful in a private repository, where code scanning needs a GitHub
-license.
+fetches today's KEV and EPSS data. It runs on Linux, Windows and macOS runners. The start of
+the report is also shown on the workflow run's page, which needs no code scanning: useful in
+a private repository, where code scanning needs a GitHub license.
 
 For production, pin actions to a full commit SHA rather than a tag. This repository's
 release tags cannot be moved or deleted, but that is a promise you would be taking on trust.
@@ -125,7 +124,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```bash
-gh attestation verify fix-first-0.2.3.jar --repo ronkatz72/fix-first \
+gh attestation verify fix-first-0.3.0.jar --repo ronkatz72/fix-first \
     --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
@@ -139,13 +138,13 @@ can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
-git checkout v0.2.3
+git checkout v0.3.0
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
 ```powershell
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
-git checkout v0.2.3
+git checkout v0.3.0
 .\mvnw.cmd package -DskipTests
 Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 ```
@@ -293,7 +292,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.2.3
+- uses: ronkatz72/fix-first@<commit SHA> # v0.3.0
   with:
     sarif: |
       semgrep.sarif
@@ -323,15 +322,15 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
 | `version` | the action's release | Release to download. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
-| `summary` | `true` | Show the start of the report, its summary and first 20 findings, on the workflow run's page (in releases after 0.2.3). This needs no code scanning, so it also works in private repositories without a code scanning license. Scanner messages go into a code block, so they cannot add links or images to the page. `false` turns it off. |
+| `summary` | `true` | Show the start of the report, its summary and first 20 findings, on the workflow run's page (from 0.3.0). This needs no code scanning, so it also works in private repositories without a code scanning license. Scanner messages go into a code block, so they cannot add links or images to the page. `false` turns it off. |
 
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
 
 ### Failing a build
 
-By default fix-first only ranks: it exits 0 whatever it finds. With `--fail-on` (in releases
-after 0.2.3), the step fails when a finding is at a priority level or above. The upload step then needs
+By default fix-first only ranks: it exits 0 whatever it finds. With `--fail-on` (from 0.3.0),
+the step fails when a finding is at a priority level or above. The upload step then needs
 `if: ${{ !cancelled() }}`, otherwise GitHub skips it after the failure and the alerts that
 explain it never reach code scanning:
 
