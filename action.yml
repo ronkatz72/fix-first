@@ -50,6 +50,12 @@ inputs:
   token:
     description: Token used to check the attestation. Needs no permissions on your repository.
     default: ${{ github.token }}
+  summary:
+    description: >
+      Show the start of the report (the summary and the first 20 findings) on the workflow
+      run's page, true or false. Works without code scanning, so also in private repositories
+      without a code scanning license.
+    default: "true"
 
 outputs:
   report:
@@ -103,9 +109,15 @@ runs:
         FORMAT: ${{ inputs.format }}
         OUTPUT: ${{ inputs.output }}
         ARGS: ${{ inputs.args }}
+        SUMMARY: ${{ inputs.summary }}
         SCRIPT: ${{ github.action_path }}/fix-first.sh
       run: |
         set -euo pipefail
+        SUMMARY="${SUMMARY:-true}"
+        case "$SUMMARY" in
+          true|false) ;;
+          *) echo "::error::summary must be true or false, got '$SUMMARY'"; exit 1 ;;
+        esac
         shopt -s nullglob
         # ** needs bash 4. macOS ships bash 3.2, so there a pattern with ** is an error (below);
         # plain wildcards and file names work everywhere.
@@ -164,5 +176,51 @@ runs:
         bash "$SCRIPT" "${options[@]}" ${extra[@]+"${extra[@]}"} -- "${files[@]}" || status=$?
         if (( status == 0 || status == 5 )); then
           echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
+        fi
+
+        # The start of the report on the run's page, also when --fail-on failed the run: that
+        # is when it is needed most.
+        if [[ "$SUMMARY" == true && -n "${GITHUB_STEP_SUMMARY:-}" ]] && (( status == 0 || status == 5 )); then
+          text="$RUNNER_TEMP/fix-first-summary.txt"
+          if [[ "$FORMAT" == text && -n "$OUTPUT" ]]; then
+            cp "$OUTPUT" "$text"
+          else
+            # A second run for people, in text format, with the data the first run fetched
+            # (offline: the same KEV and EPSS files). Options about the report file are left
+            # out; its exit code and warnings were already reported by the first run.
+            again=()
+            skip=0
+            for arg in ${extra[@]+"${extra[@]}"}; do
+              if (( skip )); then skip=0; continue; fi
+              case "$arg" in
+                --output|--format) skip=1 ;;
+                --output=*|--format=*|--keep-previous) ;;
+                *) again+=("$arg") ;;
+              esac
+            done
+            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format text ${again[@]+"${again[@]}"} -- "${files[@]}" \
+              > "$text" 2>/dev/null || true
+          fi
+          if [[ -s "$text" ]]; then
+            # Scanner messages are untrusted: inside a code block, Markdown is not rendered, so
+            # a finding cannot add links or remote images to the page. The fence is longer than
+            # any run of backticks in the text, so no message can close the block early.
+            longest=$({ grep -o '`*' "$text" || true; } | awk '{ if (length > n) n = length } END { print n + 0 }')
+            fence='```'
+            while (( ${#fence} <= longest )); do fence="$fence\`"; done
+            {
+              echo "### fix-first"
+              echo
+              echo "${fence}text"
+              # The summary and the first 20 findings; numbered findings start " 21. CRITICAL".
+              { awk '/^ *21\. [A-Z]+ / { exit } { print }' "$text" | head -c 60000; } || true
+              echo "$fence"
+              if grep -qE '^ *21\. [A-Z]+ ' "$text"; then
+                total=$(head -n 1 "$text" | awk '{ print $1 }')
+                echo
+                echo "Showing the first 20 of $total findings. The full report is in the action's report file."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
         fi
         exit "$status"
