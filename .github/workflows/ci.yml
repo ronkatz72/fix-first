@@ -373,6 +373,8 @@ jobs:
             if (-not $out.Contains('3 findings:')) { throw "$shell with --fail-on wrote no report" }
             Write-Host "$shell --fail-on critical: exit code 5, report written"
           }
+          # The expected 5 is still in $LASTEXITCODE, and GitHub fails a PowerShell step on it.
+          $global:LASTEXITCODE = 0
 
       # The GitHub Action under Git Bash on Windows, with the jar just built and fixture data.
       - name: Prepare fixture data for the action
