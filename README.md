@@ -244,8 +244,8 @@ Options:
 | `--epss FILE` | FIRST EPSS scores (CSV, gzipped or not). |
 | `--epss-threshold N` | EPSS score from 0 to 1 at which priority is raised. Default 0.1. |
 | `--format FORMAT` | `text` (default), `json` or `sarif`. See [output formats](#output-formats). |
-| `--output FILE` | Write the report to `FILE` instead of standard output. An existing file is replaced, and only once all input has been read. It may be a fix-first report that is also in the input (skipped as input), but not a scanner's file. |
-| `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. |
+| `--output FILE` | Write the report to `FILE` instead of standard output. An existing file is replaced in one step, and only once the new report has been written completely: a failed run leaves the previous one. It may be a fix-first report that is also in the input (skipped as input), but not a scanner's file. |
+| `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. This happens only once the new report has been written; if it then cannot be moved into place, the previous one is moved back, and standard error says where it is. |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
 | `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above: `critical`, `high`, `medium`, `low` or `info`. The priority is fix-first's, so a HIGH finding that is in KEV counts as critical. Suppressed findings do not count. The report is written first, and the reason goes to standard error, so the report is the same with or without this option. See [failing a build](#failing-a-build). |
 | `-h`, `--help` | Show help. |
@@ -653,8 +653,9 @@ build third-party code:
   That includes a file that is valid JSON but malformed inside (a run or result that is not
   an object, `results` that is not an array): read as "no findings", it would make a scan
   look clean. One bad file stops the whole run, so a scanner's results are never left out.
-  With `--output`, the file is only opened once all input has been read, so a failed run
-  leaves the previous report in place.
+  With `--output`, the report is written to a temporary file next to it and only then moved
+  into place in one step, so a run that fails, while reading the input or while writing,
+  leaves the previous report in place, whole.
 - Every printed field (message, rule id, tool name, path) is stripped of control characters
   and Unicode format characters, so a crafted finding cannot inject terminal escape sequences,
   fake report lines, or bidirectional "Trojan Source" overrides. JSON and SARIF output keep

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FixFirstTest {
@@ -487,5 +489,114 @@ class FixFirstTest {
     @Test
     void failOnGivenTwiceIsAUsageError() throws Exception {
         assertEquals(FixFirst.EXIT_USAGE, run("--fail-on", "high", "--fail-on", "low", fixture("semgrep.sarif")));
+    }
+
+    private static List<String> names(Path dir) throws Exception {
+        try (var files = Files.list(dir)) {
+            return files.map(f -> f.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    @Test
+    void aWriteThatFailsHalfwayLeavesThePreviousReportAndNoTemporaryFile(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Files.writeString(report, "previous");
+
+        IOException failure = assertThrows(IOException.class,
+                () -> FixFirst.writeTemporary(report, out -> {
+                    out.write("partial".getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    throw new IOException("No space left on device");
+                }));
+
+        assertEquals("No space left on device", failure.getMessage());
+        assertEquals("previous", Files.readString(report));
+        assertEquals(List.of("fix-first.sarif"), names(dir), "the temporary file is deleted");
+    }
+
+    @Test
+    void theTemporaryFileIsHiddenNextToTheReportAndNotReadAsAScan(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Path temp = FixFirst.writeTemporary(report, out -> out.write('x'));
+
+        assertEquals(dir, temp.getParent());
+        String name = temp.getFileName().toString();
+        assertTrue(name.startsWith(".fix-first.sarif.") && name.endsWith(".tmp"), name);
+        assertFalse(name.endsWith(".sarif"), "a leftover file must not match *.sarif");
+        assertFalse(Files.exists(report), "the report itself is not touched yet");
+    }
+
+    @Test
+    void replaceSwapsInTheCompleteReport(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Files.writeString(report, "previous");
+        Path temp = FixFirst.writeTemporary(report, out -> out.write("new".getBytes(StandardCharsets.UTF_8)));
+
+        FixFirst.replace(temp, report, new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        assertEquals("new", Files.readString(report));
+        assertEquals(List.of("fix-first.sarif"), names(dir));
+    }
+
+    @Test
+    void keepPreviousLeavesNoTemporaryFileBehind(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Files.writeString(report, "previous");
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", report.toString(), "--keep-previous",
+                fixture("semgrep.sarif")));
+
+        List<String> files = names(dir);
+        assertEquals(2, files.size(), files.toString());
+        assertTrue(files.contains("fix-first.sarif"));
+        assertTrue(files.stream().anyMatch(f -> f.startsWith("fix-first.sarif.2")), "the kept copy: " + files);
+    }
+
+    @Test
+    void anOutputThatIsADirectoryIsAnOutputErrorAndTheDirectoryStays(@TempDir Path dir) throws Exception {
+        Path empty = Files.createDirectory(dir.resolve("reports"));
+
+        assertEquals(FixFirst.EXIT_OUTPUT_ERROR, run("--output", empty.toString(), fixture("semgrep.sarif")));
+
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("is a directory"), err.toString(StandardCharsets.UTF_8));
+        assertTrue(Files.isDirectory(empty));
+        assertEquals(List.of("reports"), names(dir), "no temporary file next to it either");
+    }
+
+    @Test
+    void aMissingOutputDirectoryIsAnOutputError(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("no-such-dir").resolve("fix-first.sarif");
+
+        assertEquals(FixFirst.EXIT_OUTPUT_ERROR, run("--output", report.toString(), fixture("semgrep.sarif")));
+
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("no such directory"), err.toString(StandardCharsets.UTF_8));
+        assertTrue(names(dir).isEmpty());
+    }
+
+    @Test
+    void restorePreviousMovesTheKeptReportBackAndSaysSo(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        Path kept = Files.writeString(dir.resolve("fix-first.sarif.2026-12-12T11-00-00"), "previous");
+
+        FixFirst.restorePrevious(kept, report, new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        assertEquals("previous", Files.readString(report));
+        assertFalse(Files.exists(kept));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("the previous report is back at " + report),
+                err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void restorePreviousNeverOverwritesAndSaysWhereThePreviousReportIs(@TempDir Path dir) throws Exception {
+        Path report = Files.writeString(dir.resolve("fix-first.sarif"), "something else");
+        Path kept = Files.writeString(dir.resolve("fix-first.sarif.2026-12-12T11-00-00"), "previous");
+
+        FixFirst.restorePrevious(kept, report, new PrintStream(err, true, StandardCharsets.UTF_8));
+
+        assertEquals("something else", Files.readString(report), "not overwritten");
+        assertEquals("previous", Files.readString(kept));
+        String note = err.toString(StandardCharsets.UTF_8);
+        assertTrue(note.contains("the previous report could not be moved back (file already exists); it is at " + kept),
+                note);
     }
 }
