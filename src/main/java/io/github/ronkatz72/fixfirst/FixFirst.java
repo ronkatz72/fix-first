@@ -20,16 +20,21 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.security.SecureRandom;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -263,31 +268,57 @@ public final class FixFirst {
             }
             return failOn(ranked, failOn, err);
         }
-        String target = values.get("--output");
+        Path target;
+        try {
+            target = Path.of(values.get("--output"));
+        } catch (InvalidPathException e) {
+            error(err, "cannot write " + values.get("--output") + ": " + e.getMessage());
+            return EXIT_OUTPUT_ERROR;
+        }
+        String shown = values.get("--output");
+        if (Files.isDirectory(target)) {
+            // A move with REPLACE_EXISTING would replace an empty directory with the report.
+            error(err, "cannot write " + shown + ": is a directory");
+            return EXIT_OUTPUT_ERROR;
+        }
+        // The report goes to a temporary file first. Only once it is complete does it replace
+        // the --output file, so after any failure that name holds a whole report: the new one
+        // or the previous one, never a partial file.
+        Path temp;
+        try {
+            ReportFormat chosen = format;
+            temp = writeTemporary(target, stream -> chosen.write(ranked, context, stream));
+        } catch (IOException e) {
+            error(err, "cannot write " + shown + ": " + reason(e));
+            return EXIT_OUTPUT_ERROR;
+        }
+        Optional<Path> kept = Optional.empty();
         if (keepPrevious) {
             try {
-                // On standard error, like the warnings: standard output stays the report's alone.
-                keepPrevious(Path.of(target)).ifPresent(kept ->
-                        err.println("note: kept the previous report as " + TextReport.clean(kept.toString())));
-            } catch (IOException | InvalidPathException e) {
-                error(err, "cannot keep the previous " + target + ": " + e.getMessage());
+                kept = keepPrevious(target);
+            } catch (IOException e) {
+                deleteQuietly(temp);
+                error(err, "cannot keep the previous " + shown + ": " + reason(e));
                 return EXIT_OUTPUT_ERROR;
             }
         }
-        try (OutputStream file = new BufferedOutputStream(Files.newOutputStream(Path.of(target)))) {
-            format.write(ranked, context, file);
-        } catch (FileSystemException e) {
-            // Its message repeats the path; the reason alone reads better after ours.
-            String reason = e.getReason() != null ? e.getReason()
-                    : e instanceof NoSuchFileException ? "no such directory"
-                    : e instanceof AccessDeniedException ? "permission denied"
-                    : e.getClass().getSimpleName();
-            error(err, "cannot write " + target + ": " + reason);
-            return EXIT_OUTPUT_ERROR;
-        } catch (IOException | InvalidPathException e) {
-            error(err, "cannot write " + target + ": " + e.getMessage());
+        try {
+            replace(temp, target, err);
+        } catch (IOException e) {
+            deleteQuietly(temp);
+            // Put the previous report back under its name, so a later step still finds it.
+            kept.ifPresent(k -> {
+                try {
+                    Files.move(k, target);
+                } catch (IOException ignored) {
+                    err.println("note: the previous report is still at " + TextReport.clean(k.toString()));
+                }
+            });
+            error(err, "cannot write " + shown + ": " + reason(e));
             return EXIT_OUTPUT_ERROR;
         }
+        // On standard error, like the warnings: standard output stays the report's alone.
+        kept.ifPresent(k -> err.println("note: kept the previous report as " + TextReport.clean(k.toString())));
         return failOn(ranked, failOn, err);
     }
 
@@ -324,6 +355,81 @@ public final class FixFirst {
         }
         return Optional.empty();
     }
+
+    /** Writes a report to a stream; a {@link ReportFormat} bound to its findings. */
+    @FunctionalInterface
+    interface ReportWriter {
+        void write(OutputStream out) throws IOException;
+    }
+
+    /**
+     * Writes a report to a new temporary file next to {@code target}, and returns it. On
+     * failure the temporary file is deleted and {@code target} is not touched.
+     *
+     * <p>The name, ".fix-first.sarif.1a2b3c4d.tmp" for "fix-first.sarif", is hidden on Linux and
+     * macOS and does not end in ".sarif", so a file left behind by a crash is not read as a
+     * scan by a later "*.sarif". It is created with the default permissions, like the report.
+     */
+    static Path writeTemporary(Path target, ReportWriter writer) throws IOException {
+        Path dir = target.toAbsolutePath().getParent();
+        Path temp = null;
+        for (int attempt = 0; temp == null; attempt++) {
+            Path candidate = dir.resolve("." + target.getFileName() + "."
+                    + HexFormat.of().toHexDigits(RANDOM.nextInt()) + ".tmp");
+            try {
+                Files.newOutputStream(candidate, StandardOpenOption.CREATE_NEW).close();
+                temp = candidate;
+            } catch (FileAlreadyExistsException e) {
+                if (attempt >= 10) {
+                    throw e;
+                }
+            }
+        }
+        try (OutputStream file = new BufferedOutputStream(Files.newOutputStream(temp))) {
+            writer.write(file);
+        } catch (IOException | RuntimeException e) {
+            deleteQuietly(temp);
+            throw e;
+        }
+        return temp;
+    }
+
+    /**
+     * Moves the complete temporary report onto {@code target} in one step, so that a reader
+     * sees either the previous file or the new one. Where the file system cannot do that, it
+     * falls back to a plain replace and says so.
+     */
+    static void replace(Path temp, Path target, PrintStream err) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            err.println("note: this file system cannot replace " + TextReport.clean(target.toString())
+                    + " in one step; replacing it in two");
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static void deleteQuietly(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException ignored) {
+            // Best effort: the name cannot be mistaken for a report or a scan.
+        }
+    }
+
+    /** The reason for a failed file operation, without the path the message would repeat. */
+    private static String reason(IOException e) {
+        if (e instanceof FileSystemException fse) {
+            return fse.getReason() != null ? fse.getReason()
+                    : e instanceof NoSuchFileException ? "no such directory"
+                    : e instanceof AccessDeniedException ? "permission denied"
+                    : e instanceof FileAlreadyExistsException ? "file already exists"
+                    : e.getClass().getSimpleName();
+        }
+        return e.getMessage();
+    }
+
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private static final DateTimeFormatter KEPT_SUFFIX =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss").withZone(ZoneId.systemDefault());
