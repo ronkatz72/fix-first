@@ -158,5 +158,11 @@ runs:
         options=(--format "$FORMAT")
         [[ -n "$OUTPUT" ]] && options+=(--output "$OUTPUT")
         # ${extra[@]+...}: extra is empty without args, and bash 3.2 calls that unbound.
-        bash "$SCRIPT" "${options[@]}" ${extra[@]+"${extra[@]}"} -- "${files[@]}"
-        echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
+        # Exit code 5 (--fail-on) still means the report was written: set the output, then
+        # fail the step with fix-first's own code.
+        status=0
+        bash "$SCRIPT" "${options[@]}" ${extra[@]+"${extra[@]}"} -- "${files[@]}" || status=$?
+        if (( status == 0 || status == 5 )); then
+          echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$status"

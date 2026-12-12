@@ -4,6 +4,7 @@ import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.intel.IntelLoadException;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
@@ -30,6 +31,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -47,6 +49,8 @@ public final class FixFirst {
     static final int EXIT_USAGE = 2;
     static final int EXIT_INPUT_ERROR = 3;
     static final int EXIT_OUTPUT_ERROR = 4;
+    /** The report was written, and a --fail-on condition was met. */
+    static final int EXIT_FAIL_ON = 5;
 
     private static final String USAGE = """
             Usage: fix-first [options] [--] <file.sarif> [<file.sarif> ...]
@@ -77,6 +81,12 @@ public final class FixFirst {
               --keep-previous        Before replacing FILE, rename it to
                                      FILE.<date and time it was written>.
 
+            Failing a build:
+              --fail-on LEVEL        Exit with 5 if any finding has a priority of LEVEL
+                                     or above: critical, high, medium, low or info.
+                                     The report is written first. Suppressed findings
+                                     do not count.
+
             Other options:
               --include-suppressed   Also list findings the scanner marked as
                                      suppressed (ignore comments, baselines).
@@ -85,10 +95,14 @@ public final class FixFirst {
                                      even if it starts with '-'.
 
             Options that take a value accept "--kev FILE" and "--kev=FILE".
+
+            Exit codes: 0 report written, 2 usage error, 3 an input file could not
+            be read, 4 the report could not be written, 5 report written and a
+            --fail-on condition was met.
             """;
 
     private static final List<String> VALUE_OPTIONS =
-            List.of("--kev", "--epss", "--epss-threshold", "--format", "--output");
+            List.of("--kev", "--epss", "--epss-threshold", "--format", "--output", "--fail-on");
 
     private FixFirst() {
     }
@@ -160,6 +174,14 @@ public final class FixFirst {
             format = ReportFormat.named(values.get("--format")).orElse(null);
             if (format == null) {
                 usageError = "--format must be text, json or sarif, was: " + values.get("--format");
+            }
+        }
+        Severity failOn = null;
+        if (usageError == null && values.containsKey("--fail-on")) {
+            failOn = severityNamed(values.get("--fail-on")).orElse(null);
+            if (failOn == null) {
+                usageError = "--fail-on must be critical, high, medium, low or info, was: "
+                        + values.get("--fail-on");
             }
         }
         if (usageError == null && keepPrevious && !values.containsKey("--output")) {
@@ -239,7 +261,7 @@ public final class FixFirst {
                 error(err, "cannot write the report: " + e.getMessage());
                 return EXIT_OUTPUT_ERROR;
             }
-            return EXIT_OK;
+            return failOn(ranked, failOn, err);
         }
         String target = values.get("--output");
         if (keepPrevious) {
@@ -266,7 +288,41 @@ public final class FixFirst {
             error(err, "cannot write " + target + ": " + e.getMessage());
             return EXIT_OUTPUT_ERROR;
         }
-        return EXIT_OK;
+        return failOn(ranked, failOn, err);
+    }
+
+    /**
+     * The exit code once the report is written: {@link #EXIT_FAIL_ON} when a finding that
+     * the scanner did not suppress has a priority of {@code level} or above. The reason goes
+     * to standard error, not into the report, so the report is the same with or without
+     * --fail-on and standard output stays the report's alone.
+     */
+    static int failOn(List<RankedFinding> ranked, Severity level, PrintStream err) {
+        if (level == null) {
+            return EXIT_OK;
+        }
+        // Severity is declared from CRITICAL down, so "at or above" is "ordinal at most".
+        long count = ranked.stream()
+                .filter(r -> !r.finding().suppressed())
+                .filter(r -> r.priority().ordinal() <= level.ordinal())
+                .count();
+        if (count == 0) {
+            return EXIT_OK;
+        }
+        String name = level.name().toLowerCase(Locale.ROOT);
+        err.println("failing: " + count + (count == 1 ? " finding" : " findings")
+                + " at " + name + (level == Severity.CRITICAL ? "" : " or above")
+                + " (--fail-on " + name + ")");
+        return EXIT_FAIL_ON;
+    }
+
+    static Optional<Severity> severityNamed(String name) {
+        for (Severity s : Severity.values()) {
+            if (s.name().equalsIgnoreCase(name)) {
+                return Optional.of(s);
+            }
+        }
+        return Optional.empty();
     }
 
     private static final DateTimeFormatter KEPT_SUFFIX =

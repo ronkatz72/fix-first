@@ -412,4 +412,80 @@ class FixFirstTest {
         assertEquals(FixFirst.EXIT_INPUT_ERROR, run(file.toString()));
         assertFalse(err.toString(StandardCharsets.UTF_8).contains("\u001b"));
     }
+
+    /** One Trivy-style result for a CVE, at the given SARIF level, optionally suppressed. */
+    private static String oneResult(Path dir, String cve, String level, boolean suppressed) throws Exception {
+        String suppression = suppressed ? ", \"suppressions\": [{\"kind\": \"inSource\"}]" : "";
+        Path file = dir.resolve(cve + (suppressed ? "-suppressed" : "") + ".sarif");
+        Files.writeString(file, """
+                {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Trivy", "rules": []}},
+                  "results": [{"ruleId": "%s", "level": "%s", "message": {"text": "%s in a test"},
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": "pom.xml"},
+                      "region": {"startLine": 1}}}]%s}]}]}
+                """.formatted(cve, level, cve, suppression));
+        return file.toString();
+    }
+
+    @Test
+    void failOnExitsWithFiveWhenAFindingIsAtTheLevelOrAbove() throws Exception {
+        // semgrep.sarif: one high and one medium finding.
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "medium", fixture("semgrep.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .contains("failing: 2 findings at medium or above (--fail-on medium)"), err.toString(StandardCharsets.UTF_8));
+        assertTrue(out.toString(StandardCharsets.UTF_8).startsWith("2 findings:"), "the report is still written");
+        assertFalse(out.toString(StandardCharsets.UTF_8).contains("failing"), "the reason is not in the report");
+    }
+
+    @Test
+    void failOnPassesWhenEveryFindingIsBelowTheLevel() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--fail-on", "critical", fixture("semgrep.sarif")));
+        assertFalse(err.toString(StandardCharsets.UTF_8).contains("failing"));
+    }
+
+    @Test
+    void failOnAcceptsAnyCaseAndTheEqualsForm() throws Exception {
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on=HIGH", fixture("semgrep.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("failing: 1 finding at high or above"));
+    }
+
+    @Test
+    void failOnCountsThePriorityAfterKevNotTheScannersSeverity(@TempDir Path dir) throws Exception {
+        String log4shell = oneResult(dir, "CVE-2021-44228", "warning", false);
+
+        assertEquals(FixFirst.EXIT_OK, run("--fail-on", "critical", log4shell), "medium without KEV data");
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--kev", intel("kev.json"), "--fail-on", "critical", log4shell));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .contains("failing: 1 finding at critical (--fail-on critical)"), err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void failOnIgnoresSuppressedFindings(@TempDir Path dir) throws Exception {
+        String suppressed = oneResult(dir, "CVE-2021-44228", "error", true);
+
+        assertEquals(FixFirst.EXIT_OK, run("--fail-on", "info", suppressed));
+        assertEquals(FixFirst.EXIT_OK, run("--fail-on", "info", "--include-suppressed", suppressed),
+                "listing suppressed findings does not make them count");
+    }
+
+    @Test
+    void failOnWritesTheReportFileBeforeFailing(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("fix-first.sarif");
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "high", "--format", "sarif",
+                "--output", report.toString(), fixture("semgrep.sarif")));
+        JsonNode sarif = new ObjectMapper().readTree(report.toFile());
+        assertEquals(2, sarif.get("runs").get(0).get("results").size());
+    }
+
+    @Test
+    void failOnWithAnUnknownLevelIsAUsageError() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--fail-on", "severe", fixture("semgrep.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .startsWith("error: --fail-on must be critical, high, medium, low or info, was: severe"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).isEmpty(), "no report on a usage error");
+    }
+
+    @Test
+    void failOnGivenTwiceIsAUsageError() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--fail-on", "high", "--fail-on", "low", fixture("semgrep.sarif")));
+    }
 }
