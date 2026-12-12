@@ -226,12 +226,14 @@ runs:
               # The summary and the first 20 findings (numbered lines such as " 21. CRITICAL"),
               # cut at a line boundary below 60,000 characters, so the closing fence always
               # starts its own line. $meta gets how many findings were shown, and whether it cut.
-              awk -v max=60000 -v meta="$meta" '
+              # The path goes through the environment: awk -v would read the backslashes of a
+              # Windows path such as D:\a\_temp as escape sequences.
+              META="$meta" awk -v max=60000 '
                 /^ *[0-9]+\. [A-Z]+ / { if (++n > 20) { cut = 1; exit } }
                 { size += length($0) + 1; if (size > max) { cut = 1; exit } }
                 /^ *[0-9]+\. [A-Z]+ / { shown = n }
                 { print }
-                END { print shown + 0, cut + 0 > meta }' "$text"
+                END { print shown + 0, cut + 0 > ENVIRON["META"] }' "$text"
               echo "$fence"
               read -r shown cut < "$meta"
               if (( cut )); then
