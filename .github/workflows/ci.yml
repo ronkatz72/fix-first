@@ -224,6 +224,17 @@ jobs:
           awk -v f="$fence" 'index($0, f) == 1 { inside = !inside; next } /evil/ { found = inside } END { exit !found }' "$summary"
           grep -q "Showing the first 20 of 25 findings" "$summary"
           if grep -qE '^ *21\. ' "$summary"; then echo "::error::more than 20 findings shown"; exit 1; fi
+          # Very long findings: cut at a line boundary, the block still closes on its own line,
+          # and the note gives how many findings were actually shown.
+          jq -n '{version: "2.1.0", runs: [{tool: {driver: {name: "Semgrep OSS", rules: []}},
+            results: [range(20) | {ruleId: "rule-\(.)", level: "error", message: {text: "finding \(.)"},
+              locations: [{physicalLocation: {artifactLocation: {uri: ("src/" + ("d" * 5000) + "/F\(.).java")}, region: {startLine: (. + 1)}}}]}]}]}' > "$SARIF"
+          rm "$summary"
+          GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
+          [[ $(grep -cx '```' "$summary") == 1 ]] || { echo "::error::the block does not close on its own line"; exit 1; }
+          grep -E "Showing the first [0-9]+ of 20 findings" "$summary"
+          if grep -q "Showing the first 20 of 20" "$summary"; then echo "::error::the size cut was not applied"; exit 1; fi
+          (( $(wc -c < "$summary") < 65000 )) || { echo "::error::the summary is too large"; exit 1; }
           # summary: false writes nothing.
           rm "$summary"
           SUMMARY=false GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"

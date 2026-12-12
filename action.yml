@@ -182,6 +182,7 @@ runs:
         # is when it is needed most.
         if [[ "$SUMMARY" == true && -n "${GITHUB_STEP_SUMMARY:-}" ]] && (( status == 0 || status == 5 )); then
           text="$RUNNER_TEMP/fix-first-summary.txt"
+          meta="$RUNNER_TEMP/fix-first-summary.meta"
           if [[ "$FORMAT" == text && -n "$OUTPUT" ]]; then
             cp "$OUTPUT" "$text"
           else
@@ -198,10 +199,20 @@ runs:
                 *) again+=("$arg") ;;
               esac
             done
+            # The jar reads KEV and EPSS from the cache the first run filled, so offline means
+            # the same data. If this run fails anyway, the log says why instead of staying silent.
+            again_status=0
             FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format text ${again[@]+"${again[@]}"} -- "${files[@]}" \
-              > "$text" 2>/dev/null || true
+              > "$text" 2> "$text.err" || again_status=$?
+            if (( again_status != 0 && again_status != 5 )); then
+              echo "fix-first: no summary on the run's page; the text report failed (exit $again_status):"
+              head -n 5 "$text.err"
+              : > "$text"
+            fi
           fi
-          if [[ -s "$text" ]]; then
+          if [[ ! -s "$text" ]]; then
+            echo "fix-first: no summary on the run's page; the text report is empty"
+          else
             # Scanner messages are untrusted: inside a code block, Markdown is not rendered, so
             # a finding cannot add links or remote images to the page. The fence is longer than
             # any run of backticks in the text, so no message can close the block early.
@@ -212,13 +223,21 @@ runs:
               echo "### fix-first"
               echo
               echo "${fence}text"
-              # The summary and the first 20 findings; numbered findings start " 21. CRITICAL".
-              { awk '/^ *21\. [A-Z]+ / { exit } { print }' "$text" | head -c 60000; } || true
+              # The summary and the first 20 findings (numbered lines such as " 21. CRITICAL"),
+              # cut at a line boundary below 60,000 characters, so the closing fence always
+              # starts its own line. $meta gets how many findings were shown, and whether it cut.
+              awk -v max=60000 -v meta="$meta" '
+                /^ *[0-9]+\. [A-Z]+ / { if (++n > 20) { cut = 1; exit } }
+                { size += length($0) + 1; if (size > max) { cut = 1; exit } }
+                /^ *[0-9]+\. [A-Z]+ / { shown = n }
+                { print }
+                END { print shown + 0, cut + 0 > meta }' "$text"
               echo "$fence"
-              if grep -qE '^ *21\. [A-Z]+ ' "$text"; then
+              read -r shown cut < "$meta"
+              if (( cut )); then
                 total=$(head -n 1 "$text" | awk '{ print $1 }')
                 echo
-                echo "Showing the first 20 of $total findings. The full report is in the action's report file."
+                echo "Showing the first $shown of $total findings. The full report is in the action's report file."
               fi
             } >> "$GITHUB_STEP_SUMMARY"
           fi
