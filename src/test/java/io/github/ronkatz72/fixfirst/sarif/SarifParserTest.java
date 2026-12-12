@@ -359,4 +359,38 @@ class SarifParserTest {
                   "results":[{"ruleId":"sqli","message":{"text":"SQL injection (CWE-89) in the order query"}}]}]}""");
         assertEquals(Set.of("CWE-89"), f.cwes());
     }
+
+    private static String scannerFingerprintOf(String resultJson) throws Exception {
+        return SarifParser.scannerFingerprint(new com.fasterxml.jackson.databind.ObjectMapper().readTree(resultJson));
+    }
+
+    @Test
+    void readsCodeQlsLineHashAsTheScannersFingerprint() throws Exception {
+        Finding f = parser.parse(fixture("checkmarx-one.sarif")).stream()
+                .filter(x -> x.scannerFingerprint() != null).findFirst().orElseThrow();
+        assertEquals("primaryLocationLineHash=a1b2c3d4e5f60718", f.scannerFingerprint());
+    }
+
+    @Test
+    void ignoresGitleaksCommitDetailsInPartialFingerprints() throws Exception {
+        // Commit, author, email and date describe the commit, not the finding.
+        parser.parse(fixture("gitleaks.sarif")).forEach(f -> assertEquals(null, f.scannerFingerprint()));
+    }
+
+    @Test
+    void readsTheSarifFingerprintsObjectSortedByKey() throws Exception {
+        assertEquals("a/v1=1;matchBasedId/v1=abc",
+                scannerFingerprintOf("{\"fingerprints\": {\"matchBasedId/v1\": \"abc\", \"a/v1\": \"1\"}}"));
+        assertEquals("primaryLocationLineHash=h:1", scannerFingerprintOf(
+                "{\"partialFingerprints\": {\"primaryLocationLineHash\": \"h:1\"}, \"fingerprints\": {\"x\": \"y\"}}"),
+                "the line hash comes first");
+    }
+
+    @Test
+    void ignoresScannerFingerprintsThatAreNotTextOrTooLong() throws Exception {
+        String tooLong = "x".repeat(SarifParser.MAX_FINGERPRINT_LENGTH + 1);
+        assertEquals(null, scannerFingerprintOf("{\"fingerprints\": {\"a\": 1, \"b\": {}}}"));
+        assertEquals(null, scannerFingerprintOf("{\"partialFingerprints\": {\"primaryLocationLineHash\": \"" + tooLong + "\"}}"));
+        assertEquals(null, scannerFingerprintOf("{\"fingerprints\": \"not an object\"}"));
+    }
 }

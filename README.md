@@ -389,7 +389,7 @@ only added, never renamed or removed.
   "findings": [ {
       "rank", "priority", "severity", "score", "raised",
       "tool", "ruleId", "message", "location": {"uri", "line"},
-      "fingerprints": {"fixFirst/v1"},
+      "fingerprints": {"fixFirst/v1", "fixFirst/v2"},
       "cves", "cwes", "owaspTop10": [ {"id", "name"} ],
       "kev":  {"cve", "dateAdded", "dueDate", "ransomware"} or null,
       "epss": {"cve", "score", "percentile"} or null,
@@ -402,9 +402,17 @@ only added, never renamed or removed.
 
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
-none. `fingerprints` holds the same identity as the SARIF report (see
-[stable identity](#sarif)), so a script can recognize a finding across runs; it is keyed by
-version, so a later version can be added next to it.
+none. `fingerprints` identifies a finding across runs, keyed by version:
+
+- `fixFirst/v1` is the identity in the SARIF report (see [stable identity](#sarif)). For a
+  code finding it includes the line, so adding a line above the finding changes it.
+- `fixFirst/v2` does not depend on the line. A dependency gets the same value as in v1. Any
+  other finding gets tool, rule and file, plus the scanner's own line-independent identity
+  when it gives one (CodeQL's `primaryLocationLineHash`, or SARIF `fingerprints` such as
+  Semgrep's), and otherwise the message. Findings that are still alike, such as one rule twice
+  in a file with the same message, are numbered by their order in the file. v2 is for
+  comparing reports ([#26](https://github.com/ronkatz72/fix-first/issues/26)); the SARIF
+  report keeps v1, because code scanning tracks each alert's history by it.
 
 For example, the known-exploited dependency findings with their KEV due dates:
 

@@ -59,6 +59,7 @@ public final class JsonReport implements ReportFormat {
     static ObjectNode report(List<RankedFinding> ranked, ReportContext context) {
         List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
         List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
+        Map<Finding, String> v2 = fingerprintsV2(ranked);
 
         ObjectNode root = NODES.objectNode();
         root.put("format", FORMAT);
@@ -70,12 +71,12 @@ public final class JsonReport implements ReportFormat {
         for (RankedFinding r : active) {
             ObjectNode node = NODES.objectNode();
             node.put("rank", rank++);
-            node.setAll(finding(r));
+            node.setAll(finding(r, v2));
             findings.add(node);
         }
         if (context.includeSuppressed()) {
             ArrayNode list = root.putArray("suppressed");
-            suppressed.forEach(r -> list.add(finding(r)));
+            suppressed.forEach(r -> list.add(finding(r, v2)));
         }
         return root;
     }
@@ -132,7 +133,13 @@ public final class JsonReport implements ReportFormat {
     }
 
     /** One finding with its ranking data; also used for the SARIF result properties. */
-    static ObjectNode finding(RankedFinding r) {
+    /** {@code fixFirst/v2} for every finding of the run, suppressed ones included. */
+    static Map<Finding, String> fingerprintsV2(List<RankedFinding> ranked) {
+        return Fingerprint.v2(ranked.stream().map(RankedFinding::finding).toList());
+    }
+
+    /** @param v2 the run's {@code fixFirst/v2} values, from {@link #fingerprintsV2} */
+    static ObjectNode finding(RankedFinding r, Map<Finding, String> v2) {
         Finding f = r.finding();
         ObjectNode node = NODES.objectNode();
         node.put("priority", name(r.priority()));
@@ -143,9 +150,11 @@ public final class JsonReport implements ReportFormat {
         node.put("ruleId", f.ruleId());
         node.put("message", f.message());
         node.set("location", location(f));
-        // Keyed by version, as in SARIF's partialFingerprints, so a later version can be added
-        // next to this one without breaking scripts that use it.
-        node.putObject("fingerprints").put(Fingerprint.V1, Fingerprint.v1(f));
+        // Keyed by version, as in SARIF's partialFingerprints: v1 as in the SARIF report, v2
+        // for comparing runs, without the line of a code finding.
+        ObjectNode fingerprints = node.putObject("fingerprints");
+        fingerprints.put(Fingerprint.V1, Fingerprint.v1(f));
+        fingerprints.put(Fingerprint.V2, v2.get(f));
         node.set("cves", strings(new TreeSet<>(f.cves())));
         node.set("cwes", strings(new TreeSet<>(f.cwes())));
         ArrayNode owasp = node.putArray("owaspTop10");

@@ -6,8 +6,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
 
@@ -26,6 +30,9 @@ public final class Fingerprint {
     /** The key the value is written under. */
     public static final String V1 = "fixFirst/v1";
 
+    /** The key of {@link #v2}. */
+    public static final String V2 = "fixFirst/v2";
+
     private Fingerprint() {
     }
 
@@ -39,13 +46,13 @@ public final class Fingerprint {
      */
     public static String v1(Finding f) {
         List<String> parts = new ArrayList<>();
-        Optional<PackageRef> pkg = PackageRef.fromMessage(f.message());
-        if (!f.cves().isEmpty() && pkg.isPresent()) {
+        if (isDependency(f)) {
+            Optional<PackageRef> pkg = PackageRef.fromMessage(f.message());
             String path = f.location().uri().replace('\\', '/');
             parts.add("dependency");
             parts.add(String.join(",", new TreeSet<>(f.cves())));
-            parts.add(pkg.get().artifact());
-            parts.add(pkg.get().version());
+            parts.add(pkg.orElseThrow().artifact());
+            parts.add(pkg.orElseThrow().version());
             parts.add(path.substring(path.lastIndexOf('/') + 1));
         } else {
             parts.add("finding");
@@ -54,6 +61,60 @@ public final class Fingerprint {
             parts.add(f.location().uri());
             parts.add(Integer.toString(f.location().startLine()));
         }
+        return sha256(parts);
+    }
+
+    /**
+     * Version 2: an identity that does not change when a line is added above the finding, for
+     * comparing two runs (#26). Computed for all findings of a run together, because two
+     * findings without a line can otherwise look the same.
+     *
+     * <ul>
+     *   <li>A dependency: the same as {@code fixFirst/v1}, which has no line in it.</li>
+     *   <li>Anything else, when the scanner gave an identity of its own that does not depend on
+     *       the line ({@link Finding#scannerFingerprint()}): tool, rule, file and that identity.</li>
+     *   <li>Otherwise: tool, rule, file and message.</li>
+     * </ul>
+     *
+     * <p>Findings that are still the same after that (the same rule twice in a file, with the
+     * same message) are told apart by their order in the file: the first is #1, the second #2.
+     * Order survives most edits that move lines; a new identical finding above the others shifts
+     * them, which a comparison then sees as one added at the end.
+     *
+     * @return each finding's value, by identity, so equal findings in the list each get theirs
+     */
+    public static Map<Finding, String> v2(List<Finding> findings) {
+        Map<List<String>, List<Finding>> groups = new LinkedHashMap<>();
+        Map<Finding, String> values = new IdentityHashMap<>();
+        for (Finding f : findings) {
+            if (isDependency(f)) {
+                values.put(f, v1(f));
+                continue;
+            }
+            String path = f.location().uri().replace('\\', '/');
+            List<String> key = f.scannerFingerprint() != null
+                    ? List.of("scanner", f.tool(), f.ruleId(), path, f.scannerFingerprint())
+                    : List.of("message", f.tool(), f.ruleId(), path, f.message());
+            groups.computeIfAbsent(key, k -> new ArrayList<>()).add(f);
+        }
+        for (Map.Entry<List<String>, List<Finding>> group : groups.entrySet()) {
+            // A stable sort: findings on the same line keep the order the scanner gave them.
+            List<Finding> inFile = new ArrayList<>(group.getValue());
+            inFile.sort(Comparator.comparingInt(f -> f.location().startLine()));
+            for (int i = 0; i < inFile.size(); i++) {
+                List<String> parts = new ArrayList<>(group.getKey());
+                parts.add("#" + (i + 1));
+                values.put(inFile.get(i), sha256(parts));
+            }
+        }
+        return values;
+    }
+
+    private static boolean isDependency(Finding f) {
+        return !f.cves().isEmpty() && PackageRef.fromMessage(f.message()).isPresent();
+    }
+
+    private static String sha256(List<String> parts) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256")
                     .digest(String.join("\u0000", parts).getBytes(StandardCharsets.UTF_8));

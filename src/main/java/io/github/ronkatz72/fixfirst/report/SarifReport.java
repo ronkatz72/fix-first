@@ -91,9 +91,10 @@ public final class SarifReport implements ReportFormat {
             rules.add(rule(ruleId, members));
         });
         ArrayNode results = NODES.arrayNode();
+        Map<Finding, String> v2 = JsonReport.fingerprintsV2(ranked);
         for (RankedFinding r : shown) {
             String ruleId = ruleId(r, priorities.get(r.finding().ruleId()).size() > 1);
-            results.add(result(r, ruleId, ruleIndex.get(ruleId)));
+            results.add(result(r, ruleId, ruleIndex.get(ruleId), v2));
         }
 
         ObjectNode root = NODES.objectNode();
@@ -155,7 +156,7 @@ public final class SarifReport implements ReportFormat {
         return rule;
     }
 
-    private static ObjectNode result(RankedFinding r, String ruleId, int ruleIndex) {
+    private static ObjectNode result(RankedFinding r, String ruleId, int ruleIndex, Map<Finding, String> v2) {
         Finding f = r.finding();
         ObjectNode result = NODES.objectNode();
         result.put("ruleId", ruleId);
@@ -169,6 +170,9 @@ public final class SarifReport implements ReportFormat {
                 physical.putObject("region").put("startLine", f.location().startLine());
             }
         });
+        // Only v1: code scanning keeps each alert's history by these values, and adding or
+        // switching to v2 would change the identity of alerts that are already uploaded.
+        // v2 is in the properties, with the rest of the JSON report's fields.
         result.putObject("partialFingerprints").put(Fingerprint.V1, Fingerprint.v1(f));
         if (f.suppressed()) {
             ObjectNode suppression = result.putArray("suppressions").addObject();
@@ -176,7 +180,7 @@ public final class SarifReport implements ReportFormat {
             suppression.put("status", "accepted");
             suppression.put("justification", "Suppressed by " + f.tool());
         }
-        ObjectNode properties = JsonReport.finding(r);
+        ObjectNode properties = JsonReport.finding(r, v2);
         securitySeverity(r).ifPresent(s -> properties.put("security-severity", s));
         result.set("properties", properties);
         return result;

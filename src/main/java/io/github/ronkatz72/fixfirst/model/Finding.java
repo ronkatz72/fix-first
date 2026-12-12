@@ -18,6 +18,9 @@ import java.util.Set;
  * @param cves             CVE identifiers, normalized as "CVE-2021-44228"
  * @param suppressed       true when the scanner reports the finding as suppressed (for example an
  *                         inline ignore comment or a baseline exception), see SARIF {@code suppressions}
+ * @param scannerFingerprint the scanner's own identity for the finding that does not depend on its
+ *                         line number, such as CodeQL's {@code primaryLocationLineHash}, or
+ *                         {@code null} when it gave none. Used by {@code fixFirst/v2}.
  */
 public record Finding(
         String tool,
@@ -28,7 +31,14 @@ public record Finding(
         Location location,
         Set<String> cwes,
         Set<String> cves,
-        boolean suppressed) {
+        boolean suppressed,
+        String scannerFingerprint) {
+
+    /** A finding without a fingerprint of the scanner's own. */
+    public Finding(String tool, String ruleId, Severity severity, Double securitySeverity, String message,
+                   Location location, Set<String> cwes, Set<String> cves, boolean suppressed) {
+        this(tool, ruleId, severity, securitySeverity, message, location, cwes, cves, suppressed, null);
+    }
 
     public Finding {
         tool = Objects.requireNonNullElse(tool, "unknown");

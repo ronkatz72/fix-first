@@ -175,12 +175,17 @@ class JsonReportTest {
 
         for (int i = 0; i < ranked.size(); i++) {
             JsonNode fingerprints = root.get("findings").get(i).get("fingerprints");
-            assertEquals(1, fingerprints.size());
+            assertEquals(2, fingerprints.size());
             String value = fingerprints.get("fixFirst/v1").asText();
             assertEquals(Fingerprint.v1(ranked.get(i).finding()), value);
             assertEquals(64, value.length(), "SHA-256 in hex");
-            assertEquals(value, sarif.get("runs").get(0).get("results").get(i)
-                    .get("partialFingerprints").get("fixFirst/v1").asText());
+            assertEquals(64, fingerprints.get("fixFirst/v2").asText().length());
+            JsonNode result = sarif.get("runs").get(0).get("results").get(i);
+            assertEquals(value, result.get("partialFingerprints").get("fixFirst/v1").asText());
+            assertEquals(1, result.get("partialFingerprints").size(),
+                    "code scanning keeps alert history by these: v2 stays out until it is a decision of its own");
+            assertEquals(fingerprints, result.get("properties").get("fingerprints"),
+                    "the SARIF properties carry the same values as the JSON report");
         }
     }
 
