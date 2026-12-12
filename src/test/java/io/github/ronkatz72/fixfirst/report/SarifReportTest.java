@@ -1,6 +1,7 @@
 package io.github.ronkatz72.fixfirst.report;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.Severity;
@@ -21,7 +22,6 @@ import static io.github.ronkatz72.fixfirst.report.JsonReportTest.json;
 import static io.github.ronkatz72.fixfirst.report.JsonReportTest.raisedByKev;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SarifReportTest {
@@ -50,7 +50,7 @@ class SarifReportTest {
                 .get("artifactLocation").get("uri").asText());
         assertEquals(12, result.get("locations").get(0).get("physicalLocation").get("region").get("startLine").asInt());
         assertEquals("critical", result.get("properties").get("priority").asText());
-        assertEquals(64, result.get("partialFingerprints").get(SarifReport.FINGERPRINT).asText().length());
+        assertEquals(64, result.get("partialFingerprints").get(Fingerprint.V1).asText().length());
     }
 
     @Test
@@ -114,22 +114,6 @@ class SarifReportTest {
         JsonNode result = run(List.of(new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of())), false)
                 .get("results").get(0);
         assertFalse(result.has("locations"));
-    }
-
-    @Test
-    void fingerprintsADependencyTheSameWayWhicheverToolReportedIt() {
-        Finding trivy = new Finding("Trivy", "CVE-2021-39144", Severity.HIGH, 8.6,
-                "Package: com.thoughtworks.xstream:xstream\nInstalled Version: 1.4.5", new Location("pom.xml", 333),
-                Set.of(), Set.of("CVE-2021-39144"), false);
-        Finding grype = new Finding("grype", "CVE-2021-39144-xstream", Severity.HIGH, 8.5,
-                "A high vulnerability in java-archive package: xstream, version 1.4.5 was found at: /pom.xml",
-                new Location("/pom.xml", 1), Set.of(), Set.of("CVE-2021-39144"), false);
-        Finding newer = new Finding("Trivy", "CVE-2021-39144", Severity.HIGH, 8.6,
-                "Package: com.thoughtworks.xstream:xstream\nInstalled Version: 1.4.6", new Location("pom.xml", 333),
-                Set.of(), Set.of("CVE-2021-39144"), false);
-
-        assertEquals(SarifReport.fingerprint(trivy), SarifReport.fingerprint(grype));
-        assertNotEquals(SarifReport.fingerprint(trivy), SarifReport.fingerprint(newer));
     }
 
     @Test

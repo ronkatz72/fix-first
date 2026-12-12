@@ -352,6 +352,7 @@ only added, never renamed or removed.
   "findings": [ {
       "rank", "priority", "severity", "score", "raised",
       "tool", "ruleId", "message", "location": {"uri", "line"},
+      "fingerprints": {"fixFirst/v1"},
       "cves", "cwes", "owaspTop10": [ {"id", "name"} ],
       "kev":  {"cve", "dateAdded", "dueDate", "ransomware"} or null,
       "epss": {"cve", "score", "percentile"} or null,
@@ -364,7 +365,9 @@ only added, never renamed or removed.
 
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
-none.
+none. `fingerprints` holds the same identity as the SARIF report (see
+[stable identity](#sarif)), so a script can recognize a finding across runs; it is keyed by
+version, so a later version can be added next to it.
 
 For example, the known-exploited dependency findings with their KEV due dates:
 
