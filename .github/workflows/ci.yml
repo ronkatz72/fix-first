@@ -173,6 +173,29 @@ jobs:
           sed 's/^::error:://' "$RUNNER_TEMP/no-match.txt"
           grep -q "no file matches 'no-such-dir/\*.sarif'" "$RUNNER_TEMP/no-match.txt"
 
+      # Also run directly, for the same reason: with --fail-on the step must fail with exit
+      # code 5, and still write the report and set the report output first.
+      - name: The action fails with 5 under --fail-on and still writes the report
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_JAR: target/fix-first.jar
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+          SARIF: src/test/resources/sarif/trivy.sarif
+          FORMAT: sarif
+          OUTPUT: ${{ runner.temp }}/fail-on.sarif
+          ARGS: --fail-on critical
+          SCRIPT: ${{ github.workspace }}/fix-first.sh
+        run: |
+          yq '.runs.steps[1].run' action.yml > "$RUNNER_TEMP/rank.sh"
+          GITHUB_OUTPUT="$RUNNER_TEMP/fail-on-output.txt"
+          status=0
+          GITHUB_OUTPUT="$GITHUB_OUTPUT" bash "$RUNNER_TEMP/rank.sh" 2> "$RUNNER_TEMP/fail-on-err.txt" || status=$?
+          cat "$RUNNER_TEMP/fail-on-err.txt"
+          [[ "$status" == 5 ]] || { echo "::error::expected exit code 5, got $status"; exit 1; }
+          grep -q "failing: 2 findings at critical (--fail-on critical)" "$RUNNER_TEMP/fail-on-err.txt"
+          grep -qx "report=$OUTPUT" "$GITHUB_OUTPUT"
+          echo "report: $(jq '.runs[0].results | length' "$OUTPUT") results, exit code $status"
+
       # Same scans, ranked with today's real CISA KEV catalog and EPSS scores, downloaded by
       # the wrapper scripts. The report is shown on the run's summary page. A feed outage
       # must not fail the build, hence continue-on-error; the steps above cover the logic.
@@ -344,7 +367,14 @@ jobs:
             foreach ($expected in '1 known to be exploited (CISA KEV)', 'EPSS 0.944 (top 0.1%)') {
               if (-not $out.Contains($expected)) { throw "$shell output is missing: $expected" }
             }
+            # --fail-on: the wrapper must pass the jar's exit code 5 through, with the report.
+            $out = & $shell -NoProfile -ExecutionPolicy Bypass -File .\fix-first.ps1 --fail-on critical src\test\resources\sarif\trivy.sarif | Out-String
+            if ($LASTEXITCODE -ne 5) { throw "$shell with --fail-on exited with $LASTEXITCODE, expected 5" }
+            if (-not $out.Contains('3 findings:')) { throw "$shell with --fail-on wrote no report" }
+            Write-Host "$shell --fail-on critical: exit code 5, report written"
           }
+          # The expected 5 is still in $LASTEXITCODE, and GitHub fails a PowerShell step on it.
+          $global:LASTEXITCODE = 0
 
       # The GitHub Action under Git Bash on Windows, with the jar just built and fixture data.
       - name: Prepare fixture data for the action

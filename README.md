@@ -247,6 +247,7 @@ Options:
 | `--output FILE` | Write the report to `FILE` instead of standard output. An existing file is replaced, and only once all input has been read. It may be a fix-first report that is also in the input (skipped as input), but not a scanner's file. |
 | `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
+| `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above: `critical`, `high`, `medium`, `low` or `info`. The priority is fix-first's, so a HIGH finding that is in KEV counts as critical. Suppressed findings do not count. The report is written first, and the reason goes to standard error, so the report is the same with or without this option. See [failing a build](#failing-a-build). |
 | `-h`, `--help` | Show help. |
 | `--` | Treat every following argument as a file name. |
 
@@ -323,6 +324,32 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
 
+### Failing a build
+
+By default fix-first only ranks: it exits 0 whatever it finds. With `--fail-on` (in releases
+after 0.2.3), the step fails when a finding is at a priority level or above. The upload step then needs
+`if: ${{ !cancelled() }}`, otherwise GitHub skips it after the failure and the alerts that
+explain it never reach code scanning:
+
+```yaml
+- uses: ronkatz72/fix-first@<commit SHA>
+  with:
+    sarif: |
+      semgrep.sarif
+      trivy.sarif
+    args: --fail-on critical
+- uses: github/codeql-action/upload-sarif@<commit SHA>
+  if: ${{ !cancelled() }}
+  with:
+    sarif_file: fix-first.sarif
+    category: fix-first
+```
+
+The job log shows why, for example `failing: 2 findings at critical (--fail-on critical)`.
+`--fail-on` counts every finding, including ones that were there before the change being
+built. Comparing with a previous report, to fail only on what is new or got more urgent, is
+planned in [#26](https://github.com/ronkatz72/fix-first/issues/26).
+
 ## Output formats
 
 `--format` chooses who the report is for. All three carry the same ranking.
@@ -333,8 +360,15 @@ environment variables, never through the script text, so input values cannot run
 | `json` | scripts, dashboards | Everything the text shows, untruncated, plus KEV dates, EPSS percentiles and each merged report. |
 | `sarif` | GitHub code scanning, IDEs, anything that reads SARIF | One SARIF 2.1.0 file with each issue once, labelled by its priority. |
 
-Exit codes: 0 report written, 2 usage error, 3 an input file could not be read, 4 the report
-could not be written.
+| Exit code | Meaning |
+|---|---|
+| 0 | Report written. |
+| 2 | Usage error, for example an unknown option. |
+| 3 | An input file could not be read. |
+| 4 | The report could not be written. |
+| 5 | Report written, and a `--fail-on` condition was met. |
+
+1 is not used: Java exits with 1 on an unexpected error, which should not look like a result.
 
 ### JSON
 
