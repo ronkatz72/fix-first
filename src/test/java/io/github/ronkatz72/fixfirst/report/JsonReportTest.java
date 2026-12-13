@@ -201,4 +201,13 @@ class JsonReportTest {
         JsonNode root = json(new JsonReport(), List.of(code("b", Severity.HIGH, true)), ReportContext.withoutIntel(true));
         assertTrue(root.get("suppressed").get(0).get("fingerprints").has("fixFirst/v1"));
     }
+
+    @Test
+    void namesTheVersionOfFixFirst() {
+        List<RankedFinding> ranked = List.of(raisedByKev());
+        assertEquals("0.3.0",
+                JsonReport.report(ranked, ReportContext.withoutIntel(false), "0.3.0").get("fixFirstVersion").asText());
+        assertTrue(JsonReport.report(ranked, ReportContext.withoutIntel(false), "").get("fixFirstVersion").isNull(),
+                "null when unknown, as in a dev build");
+    }
 }

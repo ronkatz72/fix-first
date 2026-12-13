@@ -57,11 +57,18 @@ public final class JsonReport implements ReportFormat {
     }
 
     static ObjectNode report(List<RankedFinding> ranked, ReportContext context) {
+        return report(ranked, context, FixFirstVersion.get());
+    }
+
+    /** @param version fix-first's version, or empty when unknown (a dev build): then null */
+    static ObjectNode report(List<RankedFinding> ranked, ReportContext context, String version) {
         List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
         List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
 
         ObjectNode root = NODES.objectNode();
         root.put("format", FORMAT);
+        // The fix-first that made the report, since ranking and fingerprints can change.
+        root.put("fixFirstVersion", version.isEmpty() ? null : version);
         root.set("summary", summary(active, suppressed.size()));
         root.set("intel", intel(context));
 

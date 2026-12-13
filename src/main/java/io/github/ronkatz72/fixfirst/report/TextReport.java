@@ -68,6 +68,12 @@ public final class TextReport implements ReportFormat {
      */
     public static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
                              String intelSummary) {
+        print(ranked, out, includeSuppressed, intelSummary, FixFirstVersion.get());
+    }
+
+    /** @param version fix-first's version for the summary, or empty when unknown (a dev build) */
+    static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
+                      String intelSummary, String version) {
         List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
         List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
 
@@ -100,6 +106,10 @@ public final class TextReport implements ReportFormat {
                             ? "%d more suppressed by the scanner, listed separately at the end%n"
                             : "%d more suppressed by the scanner, not listed (use --include-suppressed)%n",
                     suppressed.size());
+        }
+        // Which fix-first made the report: ranking and fingerprints can change between versions.
+        if (!version.isEmpty()) {
+            out.printf("Ranked by fix-first %s.%n", clean(version));
         }
         // Last in the summary: a label for grouping, not part of the ranking.
         String owasp = owaspSummary(active);

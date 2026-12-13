@@ -123,10 +123,11 @@ Each [release](https://github.com/ronkatz72/fix-first/releases) has the runnable
 SHA-256. To check that a jar was built by this repository's release workflow, from `main`,
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
-```bash
-gh attestation verify fix-first-0.3.0.jar --repo ronkatz72/fix-first \
-    --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
+gh attestation verify fix-first-0.3.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+```
+
+One line, so it works the same in bash and PowerShell.
 
 The attestation is signed with Sigstore and records the commit and the workflow run that
 built the jar. With the jar downloaded, set `FIX_FIRST_JAR` to its path to use the wrapper
@@ -381,6 +382,7 @@ only added, never renamed or removed.
 ```text
 {
   "format": "fix-first/1",
+  "fixFirstVersion": "0.3.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
@@ -400,6 +402,8 @@ only added, never renamed or removed.
 }
 ```
 
+`fixFirstVersion` is the fix-first that made the report, or null for a build without a
+version; the text report says it too, as "Ranked by fix-first 0.3.0." in its summary.
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` holds the same identity as the SARIF report (see

@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst.report;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.Severity;
+import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -221,5 +222,25 @@ class TextReportTest {
         Finding other = new Finding("Semgrep OSS", "other", Severity.LOW, null, "no CWE",
                 new Location("src/C.java", 7), Set.of(), Set.of(), false);
         assertFalse(render(List.of(other), false).contains("OWASP"));
+    }
+
+    private static String renderWithVersion(String version) {
+        RankedFinding r = new RankedFinding(finding("r1", Severity.HIGH, 7.5), Severity.HIGH,
+                null, null, null, null, List.of());
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        TextReport.print(List.of(r), new PrintStream(buffer, true, StandardCharsets.UTF_8), false, "", version);
+        return buffer.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void namesTheVersionOfFixFirstInTheSummary() {
+        String text = renderWithVersion("0.3.0");
+        assertTrue(text.startsWith("1 findings:"), "the first line stays the counts: " + text);
+        assertTrue(text.lines().anyMatch("Ranked by fix-first 0.3.0."::equals), "a line of its own: " + text);
+    }
+
+    @Test
+    void leavesTheVersionOutWhenItIsUnknown() {
+        assertFalse(renderWithVersion("").contains("Ranked by"));
     }
 }

@@ -11,8 +11,7 @@ name: Release
 # the jar, creates the tag vX.Y.Z on the commit it built, and publishes the release with the
 # jar and its SHA-256. Anyone can then check that the jar was built here, from that commit:
 #
-#   gh attestation verify fix-first-X.Y.Z.jar --repo ronkatz72/fix-first \
-#       --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+#   gh attestation verify fix-first-X.Y.Z.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 
 on:
   workflow_dispatch:
@@ -119,9 +118,8 @@ jobs:
 
           Built by this repository's release workflow from \`main\` (needs the GitHub CLI):
 
-          ${fence}bash
-          gh attestation verify fix-first-$VERSION.jar --repo $GITHUB_REPOSITORY \\
-              --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml
+          ${fence}
+          gh attestation verify fix-first-$VERSION.jar --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml
           ${fence}
 
           Or rebuild it yourself with Java 21 and compare the SHA-256:
