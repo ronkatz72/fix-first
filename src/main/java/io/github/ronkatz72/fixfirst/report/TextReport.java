@@ -109,7 +109,7 @@ public final class TextReport implements ReportFormat {
         }
         // Which fix-first made the report: ranking and fingerprints can change between versions.
         if (!version.isEmpty()) {
-            out.printf("Ranked by fix-first %s.%n", clean(version));
+            out.printf("Ranked by fix-first %s%n", clean(version));
         }
         // Last in the summary: a label for grouping, not part of the ranking.
         String owasp = owaspSummary(active);
