@@ -28,7 +28,7 @@ permissions:
 steps:
   # ... your scanners, writing semgrep.sarif, trivy.sarif, gitleaks.sarif ...
 
-  - uses: ronkatz72/fix-first@v0.3.0
+  - uses: ronkatz72/fix-first@v0.4.0
     with:
       sarif: |
         semgrep.sarif
@@ -124,7 +124,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```
-gh attestation verify fix-first-0.3.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+gh attestation verify fix-first-0.4.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
 One line, so it works the same in bash and PowerShell.
@@ -139,13 +139,13 @@ can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
-git checkout v0.3.0
+git checkout v0.4.0
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
 ```powershell
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
-git checkout v0.3.0
+git checkout v0.4.0
 .\mvnw.cmd package -DskipTests
 Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 ```
@@ -293,7 +293,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.3.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.4.0
   with:
     sarif: |
       semgrep.sarif
@@ -382,7 +382,7 @@ only added, never renamed or removed.
 ```text
 {
   "format": "fix-first/1",
-  "fixFirstVersion": "0.3.0" or null,
+  "fixFirstVersion": "0.4.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
@@ -403,7 +403,7 @@ only added, never renamed or removed.
 ```
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
-version; the text report says it too, as "Ranked by fix-first 0.3.0." in its summary.
+version; the text report says it too, as "Ranked by fix-first 0.4.0." in its summary.
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:
@@ -444,8 +444,8 @@ action, instead of uploading each scanner's file:
   scanner's own identity or the message, but not the line (see [JSON](#json)). The same
   vulnerability keeps its fingerprint when another scanner reports it next time, and a code
   finding keeps its alert, with its history, when lines are added above it. Up to 0.3.0 the
-  SARIF report used `fixFirst/v1`, which includes the line; moving to a version with v2,
-  each alert is closed and opened again once.
+  SARIF report used `fixFirst/v1`, which includes the line; moving from 0.3.0 or earlier to
+  0.4.0 or later, each alert is closed and opened again once.
 - **Why, in the message.** The scanner's message is followed by fix-first's verdict, for
   example `fix-first: critical (raised from high). In CISA KEV since 2023-03-10. Reported by
   Trivy, osv-scanner, grype.` The full ranking data is in each result's `properties`, in the
