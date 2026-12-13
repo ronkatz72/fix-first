@@ -19,6 +19,7 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -247,7 +248,44 @@ public final class SarifParser {
                 location(result),
                 firstNonEmpty(Identifiers.cwes(names), Identifiers.cwes(freeText)),
                 firstNonEmpty(Identifiers.cves(names), Identifiers.cves(freeText)),
-                isSuppressed(result));
+                isSuppressed(result),
+                scannerFingerprint(result));
+    }
+
+    /** Longest scanner fingerprint value kept; longer ones are ignored as malformed. */
+    static final int MAX_FINGERPRINT_LENGTH = 256;
+
+    /**
+     * The scanner's own identity for the result, when it is one that does not move with the
+     * line number: CodeQL's (and GitHub's) {@code primaryLocationLineHash}, a hash of the line's
+     * content, or else the SARIF {@code fingerprints} object, which the specification defines as
+     * stable identities (Semgrep writes {@code matchBasedId/v1} there).
+     *
+     * <p>Other {@code partialFingerprints} are not used: scanners put what they like there, and
+     * Gitleaks, for example, writes the commit, author and date, which are about the commit and
+     * not the finding. Values that are not text or are implausibly long are ignored.
+     */
+    static String scannerFingerprint(JsonNode result) {
+        String lineHash = text(result.path("partialFingerprints").path("primaryLocationLineHash"), null);
+        if (lineHash != null && lineHash.length() <= MAX_FINGERPRINT_LENGTH) {
+            return "primaryLocationLineHash=" + lineHash;
+        }
+        JsonNode full = result.path("fingerprints");
+        if (full.isObject()) {
+            List<String> entries = new ArrayList<>();
+            full.fields().forEachRemaining(e -> {
+                String value = text(e.getValue(), null);
+                if (value != null && value.length() <= MAX_FINGERPRINT_LENGTH
+                        && e.getKey().length() <= MAX_FINGERPRINT_LENGTH) {
+                    entries.add(e.getKey() + "=" + value);
+                }
+            });
+            if (!entries.isEmpty()) {
+                Collections.sort(entries);
+                return String.join(";", entries);
+            }
+        }
+        return null;
     }
 
     /**

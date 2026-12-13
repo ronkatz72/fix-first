@@ -13,7 +13,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -50,7 +52,7 @@ class SarifReportTest {
                 .get("artifactLocation").get("uri").asText());
         assertEquals(12, result.get("locations").get(0).get("physicalLocation").get("region").get("startLine").asInt());
         assertEquals("critical", result.get("properties").get("priority").asText());
-        assertEquals(64, result.get("partialFingerprints").get(Fingerprint.V1).asText().length());
+        assertEquals(64, result.get("partialFingerprints").get(Fingerprint.V2).asText().length());
     }
 
     @Test
@@ -226,5 +228,48 @@ class SarifReportTest {
             assertEquals(expected, rules.get(0).get("properties").get("tags").toString());
             assertEquals(0, run.get("results").get(1).get("ruleIndex").asInt());
         }
+    }
+
+    /**
+     * Code scanning keeps each alert's identity and history by partialFingerprints. Changing the
+     * key or the value resets every uploaded alert, so this pins both: only fixFirst/v2, with
+     * the same value as Fingerprint.v2, and v1 only in the properties.
+     */
+    @Test
+    void codeScanningIdentityIsFixFirstV2Only() throws Exception {
+        List<RankedFinding> ranked = List.of(raisedByKev(), code("sqli", Severity.HIGH, false));
+        JsonNode results = run(ranked, false).get("results");
+        Map<Finding, String> v2 = Fingerprint.v2(ranked.stream().map(RankedFinding::finding).toList());
+
+        for (int i = 0; i < ranked.size(); i++) {
+            Finding f = ranked.get(i).finding();
+            JsonNode result = results.get(i);
+            JsonNode partial = result.get("partialFingerprints");
+            List<String> keys = new ArrayList<>();
+            partial.fieldNames().forEachRemaining(keys::add);
+
+            assertEquals(List.of(Fingerprint.V2), keys);
+            assertFalse(partial.has(Fingerprint.V1), "v1 must not be what code scanning matches on");
+            assertEquals(v2.get(f), partial.get(Fingerprint.V2).asText());
+
+            JsonNode properties = result.get("properties").get("fingerprints");
+            assertEquals(Fingerprint.v1(f), properties.get(Fingerprint.V1).asText());
+            assertEquals(v2.get(f), properties.get(Fingerprint.V2).asText());
+        }
+    }
+
+    @Test
+    void aCodeAlertKeepsItsIdentityWhenALineIsAddedAboveIt() throws Exception {
+        Finding before = new Finding("Semgrep OSS", "sqli", Severity.HIGH, null, "SQL injection",
+                new Location("src/Login.java", 42), Set.of("CWE-89"), Set.of(), false);
+        Finding after = new Finding("Semgrep OSS", "sqli", Severity.HIGH, null, "SQL injection",
+                new Location("src/Login.java", 43), Set.of("CWE-89"), Set.of(), false);
+
+        String was = run(List.of(new RankedFinding(before, Severity.HIGH, null, null, null, null, List.of())), false).get("results").get(0)
+                .get("partialFingerprints").get(Fingerprint.V2).asText();
+        String is = run(List.of(new RankedFinding(after, Severity.HIGH, null, null, null, null, List.of())), false).get("results").get(0)
+                .get("partialFingerprints").get(Fingerprint.V2).asText();
+
+        assertEquals(was, is);
     }
 }
