@@ -236,7 +236,7 @@ class TextReportTest {
     void namesTheVersionOfFixFirstInTheSummary() {
         String text = renderWithVersion("0.3.0");
         assertTrue(text.startsWith("1 findings:"), "the first line stays the counts: " + text);
-        assertTrue(text.lines().anyMatch("Ranked by fix-first 0.3.0."::equals), "a line of its own: " + text);
+        assertTrue(text.lines().anyMatch("Ranked by fix-first 0.3.0"::equals), "a line of its own: " + text);
     }
 
     @Test

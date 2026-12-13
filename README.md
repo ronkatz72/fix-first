@@ -403,7 +403,7 @@ only added, never renamed or removed.
 ```
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
-version; the text report says it too, as "Ranked by fix-first 0.4.0." in its summary.
+version; the text report says it too, as "Ranked by fix-first 0.4.0" in its summary.
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:
