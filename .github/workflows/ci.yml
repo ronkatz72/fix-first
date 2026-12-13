@@ -217,6 +217,8 @@ jobs:
           summary="$RUNNER_TEMP/summary.md"
           GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
           cat "$summary"
+          # The built jar has a version in its manifest, and the summary names it.
+          grep -qE "^Ranked by fix-first [0-9]+\.[0-9]+\.[0-9]+\.$" "$summary"
           fence=$(grep -m1 -oE '^`{3,}' "$summary")
           [[ ${#fence} -ge 5 ]] || { echo "::error::the fence must be longer than the message's backtick runs, is '$fence'"; exit 1; }
           [[ $(grep -cx "$fence" "$summary") == 1 ]] || { echo "::error::the block must close only once"; exit 1; }
