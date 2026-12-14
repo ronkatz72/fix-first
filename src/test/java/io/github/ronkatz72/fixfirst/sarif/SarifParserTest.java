@@ -252,11 +252,25 @@ class SarifParserTest {
     }
 
     @Test
+    void rejectsAStreamOverTheSizeLimitWhileReadingIt() throws Exception {
+        // Valid SARIF, padded past Jackson's read buffer: only the byte count is wrong.
+        String json = "{\"runs\":[]" + " ".repeat(100_000) + "}";
+        SarifParser small = new SarifParser(10_000);
+        SarifParseException e = assertThrows(SarifParseException.class,
+                () -> small.parse(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "stdin"));
+        assertTrue(e.getMessage().startsWith("stdin is over a limit of the parser"), e.getMessage());
+        assertTrue(new SarifParser(200_000)
+                .parse(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "stdin").isEmpty(),
+                "the same document is read under a higher limit");
+    }
+
+    @Test
     void rejectsExcessiveNesting() {
         String deep = "{\"runs\":" + "[".repeat(5_000) + "]".repeat(5_000) + "}";
         byte[] json = deep.getBytes(StandardCharsets.UTF_8);
-        assertThrows(SarifParseException.class,
+        SarifParseException e = assertThrows(SarifParseException.class,
                 () -> parser.parse(new ByteArrayInputStream(json), "deep.json"));
+        assertTrue(e.getMessage().startsWith("deep.json is over a limit of the parser"), e.getMessage());
     }
 
     @Test

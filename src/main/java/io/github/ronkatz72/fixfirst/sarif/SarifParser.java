@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst.sarif;
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -34,7 +35,7 @@ import java.util.Set;
  * binding.
  *
  * <p>Input files come from scanners and CI pipelines and are treated as untrusted:
- * file size and JSON nesting depth are capped, and malformed input fails with a clear
+ * input size and JSON nesting depth are capped, and malformed input fails with a clear
  * {@link SarifParseException} rather than a stack trace.
  */
 public final class SarifParser {
@@ -60,6 +61,9 @@ public final class SarifParser {
         JsonFactory factory = JsonFactory.builder()
                 .streamReadConstraints(StreamReadConstraints.builder()
                         .maxNestingDepth(MAX_NESTING_DEPTH)
+                        // Enforced while reading, so the limit holds for any stream, and for
+                        // a file that grows after its size was checked.
+                        .maxDocumentLength(maxBytes)
                         .build())
                 .build();
         this.mapper = JsonMapper.builder(factory).build();
@@ -104,6 +108,8 @@ public final class SarifParser {
         JsonNode root;
         try {
             root = mapper.readTree(in);
+        } catch (StreamConstraintsException e) {
+            throw new SarifParseException(sourceName + " is over a limit of the parser: " + e.getOriginalMessage(), e);
         } catch (JacksonException e) {
             throw new SarifParseException(sourceName + " is not valid JSON: " + e.getOriginalMessage(), e);
         } catch (IOException e) {
