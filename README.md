@@ -97,6 +97,7 @@ Active development. What works today:
 - [x] Label findings with their OWASP Top 10:2025 category ([how](#owasp-top-10-categories))
 - [x] Reports as JSON for scripts and as SARIF for GitHub code scanning ([formats](#output-formats))
 - [ ] Compare with a previous report: what is new, or more urgent, since the last run on main ([#26](https://github.com/ronkatz72/fix-first/issues/26))
+- [ ] Group dependency findings by package, to show which upgrade to make first ([#43](https://github.com/ronkatz72/fix-first/issues/43))
 - [ ] Markdown and HTML reports
 - [x] Releases with a signed build attestation, and a [GitHub Action](#github-action)
 - [x] End-to-end demo in CI against a deliberately vulnerable application ([below](#demo-on-real-scanner-output))
