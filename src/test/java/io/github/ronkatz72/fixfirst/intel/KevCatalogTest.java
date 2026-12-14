@@ -3,8 +3,10 @@ package io.github.ronkatz72.fixfirst.intel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -75,6 +77,17 @@ class KevCatalogTest {
     void rejectsFilesOverTheSizeLimit() {
         IntelLoadException e = assertThrows(IntelLoadException.class, () -> KevCatalog.load(fixture(), 100));
         assertTrue(e.getMessage().contains("too large"), e.getMessage());
+    }
+
+    @Test
+    void theSizeLimitHoldsWhileReadingNotOnlyBefore() throws Exception {
+        // A valid catalog padded past Jackson's read buffer, as a file that grew after its size was checked.
+        byte[] json = ("{\"vulnerabilities\":[]" + " ".repeat(100_000) + "}").getBytes(StandardCharsets.UTF_8);
+        Exception e = assertThrows(Exception.class,
+                () -> KevCatalog.mapper(10_000).readTree(new ByteArrayInputStream(json)));
+        assertTrue(e.getMessage().contains("exceeds the maximum allowed"), e.getMessage());
+        assertTrue(KevCatalog.mapper(200_000).readTree(new ByteArrayInputStream(json)).has("vulnerabilities"),
+                "the same document is read under a higher limit");
     }
 
     @Test
