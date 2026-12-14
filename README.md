@@ -65,13 +65,17 @@ workflows. That is the right choice for a security team tracking a whole portfol
 
 fix-first does one narrower job, at the other end of the pipeline:
 
-- **One command, no infrastructure.** A single jar. No server, database or account to set up.
+- **One command, no infrastructure.** A single jar, and a script for each shell that fetches
+  the KEV and EPSS data, caches it for the day and runs the jar. No server, database or
+  account to set up.
 - **Runs where the code is built.** In a CI job or on a laptop, on the scan results of that
   build, and prints the answer next to the build log.
 - **Explains its ranking.** Every change from the scanner's severity comes with a reason, such
   as "in CISA KEV since 2021-12-10, used in ransomware campaigns".
-- **Reproducible and offline.** All inputs, including the KEV and EPSS data, are files. The
-  same inputs always give the same ranking, also in air-gapped environments.
+- **Reproducible and offline.** The jar itself makes no network connections: all inputs,
+  including the KEV and EPSS data, are files. The same inputs always give the same ranking,
+  also in air-gapped environments, where you copy the data files in or point the scripts at
+  an internal mirror.
 - **Treats scanner output as untrusted.** See [security considerations](#security-considerations).
 
 It can complement a platform rather than replace it: a developer sees what to fix first in
@@ -193,6 +197,22 @@ Then run one of the wrapper scripts:
 .\fix-first.ps1 semgrep.sarif trivy.sarif gitleaks.sarif       # Windows PowerShell or PowerShell 7
 ```
 
+The scripts download today's CISA KEV catalog and EPSS scores into a cache directory (once a
+day, over HTTPS, size and time limited) and pass them to the tool, so there is nothing to
+download by hand. Every other argument goes through unchanged. If a download fails, they
+fall back to the cached copy and say so.
+
+| Variable | Effect |
+|---|---|
+| `FIX_FIRST_OFFLINE=1` | Never download. Use cached files if present, otherwise rank without them. |
+| `FIX_FIRST_CACHE` | Cache directory. Default `%LOCALAPPDATA%\fix-first` on Windows, otherwise `$XDG_CACHE_HOME/fix-first` or `~/.cache/fix-first`. |
+| `FIX_FIRST_JAR` | Path to the jar. Default `target/fix-first.jar` next to the script. |
+| `FIX_FIRST_KEV_URL`, `FIX_FIRST_EPSS_URL` | HTTPS mirrors, for networks that cannot reach the sources. |
+
+The scripts never pick up data files from the current directory. In CI that directory is
+usually the repository being scanned, and files committed there should not be able to change
+the ranking.
+
 If Windows says that running scripts is disabled on this system, its execution policy blocks
 all PowerShell scripts, which is the default on Windows client editions. Either run the script
 once with `powershell -ExecutionPolicy Bypass -File .\fix-first.ps1 ...`, or allow local
@@ -206,24 +226,11 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 through a browser. If you downloaded the repository as a ZIP, also run
 `Unblock-File .\fix-first.ps1` after checking its contents.
 
-The scripts download today's CISA KEV catalog and EPSS scores into a cache directory (once a
-day, over HTTPS, size and time limited) and pass them to the tool. Every other argument goes
-through unchanged. If a download fails, they fall back to the cached copy and say so.
-
-| Variable | Effect |
-|---|---|
-| `FIX_FIRST_OFFLINE=1` | Never download. Use cached files if present, otherwise rank without them. |
-| `FIX_FIRST_CACHE` | Cache directory. Default `%LOCALAPPDATA%\fix-first` on Windows, otherwise `$XDG_CACHE_HOME/fix-first` or `~/.cache/fix-first`. |
-| `FIX_FIRST_JAR` | Path to the jar. Default `target/fix-first.jar` next to the script. |
-| `FIX_FIRST_KEV_URL`, `FIX_FIRST_EPSS_URL` | HTTPS mirrors, for networks that cannot reach the sources. |
-
-The scripts never pick up data files from the current directory. In CI that directory is
-usually the repository being scanned, and files committed there should not be able to change
-the ranking.
-
 ### Running the jar directly
 
-The tool itself makes no network connections. It only reads the files you give it:
+The scripts above fetch the data for you. Run the jar yourself when you want to choose the
+data files, for example in an air-gapped network or to rerun an old scan with the data of
+that day. The tool itself makes no network connections. It only reads the files you give it:
 
 ```bash
 curl -sSfLO https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json

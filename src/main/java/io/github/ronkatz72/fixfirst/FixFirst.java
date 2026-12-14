@@ -71,7 +71,8 @@ public final class FixFirst {
               --epss-threshold N     EPSS score from 0 to 1 that raises priority
                                      (default 0.1, a 10% chance of exploitation).
 
-            Download the data files with:
+            fix-first.sh and fix-first.ps1 download them once a day, keep them in a
+            cache and pass them on. To download them yourself:
               curl -sSfLO https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
               curl -sSfLO https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
 
