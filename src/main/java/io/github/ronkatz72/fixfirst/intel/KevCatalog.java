@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst.intel;
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -76,8 +77,10 @@ public final class KevCatalog {
                         "KEV file too large (" + size + " bytes, limit " + maxBytes + "): " + file);
             }
             try (InputStream in = Files.newInputStream(file)) {
-                root = mapper().readTree(in);
+                root = mapper(maxBytes).readTree(in);
             }
+        } catch (StreamConstraintsException e) {
+            throw new IntelLoadException(file + " is over a limit of the parser: " + e.getOriginalMessage(), e);
         } catch (JacksonException e) {
             throw new IntelLoadException(file + " is not valid JSON: " + e.getOriginalMessage(), e);
         } catch (IOException e) {
@@ -136,9 +139,16 @@ public final class KevCatalog {
         }
     }
 
-    private static ObjectMapper mapper() {
+    /**
+     * The size limit is enforced while reading too, not only from the file's size before:
+     * a file that grows after that check is still cut off.
+     */
+    static ObjectMapper mapper(long maxBytes) {
         JsonFactory factory = JsonFactory.builder()
-                .streamReadConstraints(StreamReadConstraints.builder().maxNestingDepth(64).build())
+                .streamReadConstraints(StreamReadConstraints.builder()
+                        .maxNestingDepth(64)
+                        .maxDocumentLength(maxBytes)
+                        .build())
                 .build();
         return JsonMapper.builder(factory).build();
     }

@@ -117,6 +117,38 @@ class EpssScoresTest {
     }
 
     @Test
+    void refusesALineLongerThanTheLimitWithoutReadingAllOfIt(@TempDir Path dir) throws IOException {
+        // 5 MB with no line break, a few KB compressed: one huge string if lines were unbounded.
+        Path plain = dir.resolve("one-line.csv");
+        Files.writeString(plain, "x".repeat(5_000_000), StandardCharsets.UTF_8);
+        Path compressed = gzip(plain, dir.resolve("one-line.csv.gz"));
+
+        IntelLoadException e = assertThrows(IntelLoadException.class, () -> EpssScores.load(compressed));
+        assertTrue(e.getMessage().contains("line 1 is longer than 1024 characters"), e.getMessage());
+    }
+
+    @Test
+    void namesTheLineThatIsTooLong(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("epss.csv");
+        Files.writeString(file, "cve,epss\nCVE-2021-44228," + "9".repeat(2_000) + "\n", StandardCharsets.UTF_8);
+        IntelLoadException e = assertThrows(IntelLoadException.class, () -> EpssScores.load(file));
+        assertTrue(e.getMessage().contains("line 2 is longer"), e.getMessage());
+    }
+
+    @Test
+    void readsWindowsLineEndsALastLineWithoutABreakAndALineAtTheLimit(@TempDir Path dir) throws Exception {
+        String atLimit = "#" + "x".repeat(EpssScores.MAX_LINE_CHARS - 1);
+        Path file = dir.resolve("epss.csv");
+        Files.writeString(file, atLimit + "\r\ncve,epss,percentile\r\nCVE-2021-44228,0.9,0.99\r\n"
+                + "CVE-2022-22965,0.5,0.9", StandardCharsets.UTF_8);
+        EpssScores scores = EpssScores.load(file);
+        assertEquals(2, scores.size());
+        assertEquals(0.99, scores.lookup("CVE-2021-44228").orElseThrow().percentile());
+        assertEquals(0.5, scores.lookup("CVE-2022-22965").orElseThrow().epss());
+        assertEquals(0, scores.skipped());
+    }
+
+    @Test
     void rejectsFilesOverTheSizeLimit() {
         assertThrows(IntelLoadException.class, () -> EpssScores.load(fixture(), 10));
     }
