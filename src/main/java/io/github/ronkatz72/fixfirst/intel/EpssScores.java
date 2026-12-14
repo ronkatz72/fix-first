@@ -6,6 +6,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +40,12 @@ public final class EpssScores {
 
     /** The real file has about 300,000 rows, around 10 MB uncompressed. */
     public static final long DEFAULT_MAX_BYTES = 256L * 1024 * 1024;
+
+    /**
+     * Longest line read. A real row is about 35 characters and the comment line about 60;
+     * without a limit, a file with no line breaks would be held in memory as one string.
+     */
+    static final int MAX_LINE_CHARS = 1024;
 
     private static final EpssScores EMPTY = new EpssScores(Map.of(), "", 0);
 
@@ -118,8 +125,9 @@ public final class EpssScores {
         Map<String, Score> scores = new HashMap<>();
         int skipped = 0;
 
+        LineReader lines = new LineReader(reader, MAX_LINE_CHARS, file);
         String line;
-        while ((line = reader.readLine()) != null) {
+        while ((line = lines.next()) != null) {
             if (line.isBlank()) {
                 continue;
             }
@@ -217,6 +225,73 @@ public final class EpssScores {
         int second = in.read();
         in.reset();
         return first == 0x1f && second == 0x8b;
+    }
+
+    /**
+     * Reads lines ended by "\n" or "\r\n", like {@link BufferedReader#readLine()}, but fails on
+     * a line longer than the limit instead of collecting it: memory stays bounded by the limit,
+     * whatever the input. A lone "\r" is not a line end; EPSS files never use it.
+     */
+    private static final class LineReader {
+        private final Reader in;
+        private final int max;
+        private final Path file;
+        private final StringBuilder line = new StringBuilder(64);
+        private final char[] buffer = new char[8192];
+        private int position;
+        private int filled;
+        private int number;
+
+        LineReader(Reader in, int max, Path file) {
+            this.in = in;
+            this.max = max;
+            this.file = file;
+        }
+
+        /** The next line without its end, or null at the end of the input. */
+        String next() throws IOException, IntelLoadException {
+            line.setLength(0);
+            while (true) {
+                if (position == filled) {
+                    filled = in.read(buffer, 0, buffer.length);
+                    position = 0;
+                    if (filled <= 0) {
+                        filled = 0;
+                        return line.length() == 0 ? null : finish();
+                    }
+                }
+                int start = position;
+                while (position < filled && buffer[position] != '\n') {
+                    position++;
+                }
+                // One character past the limit may be kept: a line at the limit plus its "\r".
+                if (line.length() + (position - start) > max + 1) {
+                    throw tooLong(number + 1);
+                }
+                line.append(buffer, start, position - start);
+                if (position < filled) {
+                    position++;
+                    return finish();
+                }
+            }
+        }
+
+        private String finish() throws IntelLoadException {
+            number++;
+            int end = line.length();
+            if (end > 0 && line.charAt(end - 1) == '\r') {
+                end--;
+            }
+            if (end > max) {
+                throw tooLong(number);
+            }
+            return line.substring(0, end);
+        }
+
+        private IntelLoadException tooLong(int lineNumber) {
+            return new IntelLoadException(file + " is not an EPSS file: line " + lineNumber
+                    + " is longer than " + max + " characters");
+        }
     }
 
     /**
