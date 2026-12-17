@@ -159,6 +159,20 @@ class BaselineTest {
             "{\"format\":\"fix-first/1\",\"findings\":[],\"findings\":[]}",
             "{\"format\":\"fix-first/1\",\"findings\":[1]}",
             "{\"format\":\"fix-first/1\",\"findings\":[],\"suppressed\":{}}",
+            // A CVE that is not a string.
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"cves\":[5],"
+                    + "\"package\":{\"name\":\"a\",\"version\":\"1\",\"manifest\":\"m\"},"
+                    + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"cves\":[{}],"
+                    + "\"package\":{\"name\":\"a\",\"version\":\"1\",\"manifest\":\"m\"},"
+                    + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
+            // A package without a manifest.
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"cves\":[],"
+                    + "\"package\":{\"name\":\"a\",\"version\":\"1\"},"
+                    + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
+            // As written before 0.4.0: no fixFirst/v2.
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"package\":null,"
+                    + "\"fingerprints\":{\"fixFirst/v1\":\"ab\"}}]}",
             // As written by 0.4.0: a fingerprint, but no package.
             "{\"format\":\"fix-first/1\",\"findings\":[{\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
             "{\"format\":\"fix-first/1\",\"findings\":[{\"package\":{},\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}"
@@ -166,6 +180,57 @@ class BaselineTest {
     void aBaselineThatCannotBeUsedIsRejected(String content) throws Exception {
         Path file = Files.writeString(dir.resolve("bad.json"), content);
         assertThrows(BaselineLoadException.class, () -> Baseline.load(file));
+    }
+
+    @Test
+    void theErrorForAnOlderReportSaysToMakeANewBaseline() throws Exception {
+        Path file = Files.writeString(dir.resolve("old.json"),
+                "{\"format\":\"fix-first/1\",\"findings\":[{\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}");
+        BaselineLoadException e = assertThrows(BaselineLoadException.class, () -> Baseline.load(file));
+        assertTrue(e.getMessage().contains("0.4.0 and earlier; make a new baseline"), e.getMessage());
+    }
+
+    @Test
+    void aDependencyWithoutAManifestMatchesOnlyOneWithoutAManifest() throws Exception {
+        Finding nowhere = new Finding("Trivy", "CVE-2030-0001", Severity.HIGH, 7.5,
+                "Package: org.example:lib\nInstalled Version: 1.0",
+                Location.UNKNOWN, Set.of(), Set.of("CVE-2030-0001"), false);
+        Baseline baseline = baselineOf(nowhere);
+        assertEquals(Baseline.State.UNCHANGED, state(baseline, nowhere));
+        assertEquals(Baseline.State.NEW,
+                state(baseline, dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml")));
+    }
+
+    @Test
+    void aDependencyWhoseMessageNamesNoPackageIsComparedByFingerprint() throws Exception {
+        Finding unreadable = new Finding("Other", "CVE-2030-0001", Severity.HIGH, 7.5, "lib is vulnerable",
+                new Location("pom.xml", 3), Set.of(), Set.of("CVE-2030-0001"), false);
+        Path file = report(ReportContext.withoutIntel(false), unreadable);
+        assertTrue(new ObjectMapper().readTree(file.toFile()).get("findings").get(0).get("package").isNull());
+        Baseline baseline = Baseline.load(file);
+        assertEquals(Baseline.State.UNCHANGED, state(baseline, unreadable));
+    }
+
+    @Test
+    void anEmptyBaselineMakesEverythingNewInEveryFormat() throws Exception {
+        ReportContext context = new ReportContext(false, null, null, baselineOf());
+        Finding f = code("query built from input", 10, false);
+
+        ByteArrayOutputStream text = new ByteArrayOutputStream();
+        ReportFormat.named("text").orElseThrow().write(ranked(f), context, text);
+        String shown = text.toString(StandardCharsets.UTF_8);
+        assertTrue(shown.contains("Compared with a baseline of 0 findings: 1 new, 0 disclosed, 0 unchanged"), shown);
+
+        JsonNode json = new ObjectMapper().readTree(report(context, f).toFile());
+        assertEquals("{\"findings\":0,\"new\":1,\"disclosed\":0,\"unchanged\":0}",
+                json.get("summary").get("baseline").toString());
+        assertEquals("new", json.get("findings").get(0).get("baseline").asText());
+
+        ByteArrayOutputStream sarif = new ByteArrayOutputStream();
+        ReportFormat.named("sarif").orElseThrow().write(ranked(f), context, sarif);
+        JsonNode run = new ObjectMapper().readTree(sarif.toByteArray()).get("runs").get(0);
+        assertEquals(json.get("summary").get("baseline"), run.get("properties").get("summary").get("baseline"));
+        assertEquals(1, run.get("results").size());
     }
 
     @Test

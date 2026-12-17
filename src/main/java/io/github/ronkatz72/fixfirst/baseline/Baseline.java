@@ -181,7 +181,13 @@ public final class Baseline {
             throw new BaselineLoadException(file + " has a dependency finding with missing or malformed fields");
         }
         List<String> ids = new ArrayList<>();
-        cves.forEach(c -> ids.add(c.asText()));
+        for (JsonNode cve : cves) {
+            // asText() would turn a number into an id, and an object into an empty one.
+            if (!cve.isTextual()) {
+                throw new BaselineLoadException(file + " has a \"cves\" entry that is not a string");
+            }
+            ids.add(cve.textValue());
+        }
         PackageRef ref = new PackageRef(name.textValue(), version.textValue());
         packages.computeIfAbsent(key(ref), k -> new ArrayList<>()).add(new Known(
                 ref, normalize(manifest.textValue()), advisories(ids, ruleId.textValue())));
