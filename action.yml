@@ -167,6 +167,20 @@ runs:
         (( ${#files[@]} > 0 )) || { echo "::error::the sarif input is empty"; exit 1; }
 
         read -ra extra <<<"$ARGS"
+        # The report may replace the --baseline file (a baseline that rolls forward). The
+        # second run below, for the summary, would then compare the findings with themselves,
+        # so it reads a copy taken before the first run.
+        baseline=""
+        for (( i = 0; i < ${#extra[@]}; i++ )); do
+          case "${extra[i]}" in
+            --baseline) baseline="${extra[i+1]:-}" ;;
+            --baseline=*) baseline="${extra[i]#*=}" ;;
+          esac
+        done
+        baseline_copy="$RUNNER_TEMP/fix-first-baseline.json"
+        rm -f "$baseline_copy"
+        if [[ -f "$baseline" ]]; then cp "$baseline" "$baseline_copy"; fi
+
         options=(--format "$FORMAT")
         [[ -n "$OUTPUT" ]] && options+=(--output "$OUTPUT")
         # ${extra[@]+...}: extra is empty without args, and bash 3.2 calls that unbound.
@@ -191,8 +205,14 @@ runs:
             # out; its exit code and warnings were already reported by the first run.
             again=()
             skip=0
+            previous=""
             for arg in ${extra[@]+"${extra[@]}"}; do
               if (( skip )); then skip=0; continue; fi
+              if [[ -f "$baseline_copy" ]]; then
+                [[ "$previous" == --baseline ]] && arg="$baseline_copy"
+                [[ "$arg" == --baseline=* ]] && arg="--baseline=$baseline_copy"
+              fi
+              previous="$arg"
               case "$arg" in
                 --output|--format) skip=1 ;;
                 --output=*|--format=*|--keep-previous) ;;
