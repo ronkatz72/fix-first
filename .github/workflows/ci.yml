@@ -196,6 +196,27 @@ jobs:
           grep -qx "report=$OUTPUT" "$GITHUB_OUTPUT"
           echo "report: $(jq '.runs[0].results | length' "$OUTPUT") results, exit code $status"
 
+      # A baseline that the report replaces: the summary's second run must still compare with
+      # the earlier report, not with the one just written.
+      - name: The action's summary compares with the baseline as it was before the run
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_JAR: target/fix-first.jar
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+          SARIF: |
+            src/test/resources/sarif/trivy.sarif
+            src/test/resources/sarif/gitleaks.sarif
+          FORMAT: json
+          OUTPUT: ${{ runner.temp }}/rolling.json
+          ARGS: --baseline ${{ runner.temp }}/rolling.json
+          SCRIPT: ${{ github.workspace }}/fix-first.sh
+        run: |
+          java -jar target/fix-first.jar --format json --output "$OUTPUT" src/test/resources/sarif/gitleaks.sarif
+          yq '.runs.steps[1].run' action.yml > "$RUNNER_TEMP/rank.sh"
+          summary="$RUNNER_TEMP/rolling-summary.md"
+          GITHUB_OUTPUT="$RUNNER_TEMP/rolling-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
+          grep -E "Compared with a baseline of [0-9]+ findings?: [1-9][0-9]* new" "$summary"
+
       # The summary on the run's page: the first 20 findings, and a scanner message that tries
       # to close the code block or add a link stays inside it. Run directly, to read the file.
       - name: The action's summary shows the first 20 findings and contains hostile messages

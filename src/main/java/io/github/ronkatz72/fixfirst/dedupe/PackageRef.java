@@ -1,5 +1,7 @@
 package io.github.ronkatz72.fixfirst.dedupe;
 
+import io.github.ronkatz72.fixfirst.model.Finding;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -29,6 +31,21 @@ public record PackageRef(String name, String version) {
             // by a digit, so "guava-33.7.2-jre" reads as guava 33.7.2-jre. A name with such a
             // dash in it (utf-8-validate) is misread, and then simply matches nothing.
             Pattern.compile("^[A-Za-z]+-(.+?)-(\\d[^\\s()]*)\\s+\\((?:CVE|GHSA|Cx)[^)]*\\)\\s*$"));
+
+    /** Advisories that may have no CVE: GitHub's, and Checkmarx's own. */
+    private static final Pattern ADVISORY_RULE = Pattern.compile("(?:GHSA-|Cx[0-9a-f]{8}-).*");
+
+    /**
+     * The package of a dependency finding, empty for anything else. A message alone is not
+     * enough: a code scanner can copy text from the scanned code into its message, so the
+     * finding must also name an advisory, by CVE or by rule id.
+     */
+    public static Optional<PackageRef> of(Finding f) {
+        if (f.cves().isEmpty() && !ADVISORY_RULE.matcher(f.ruleId()).matches()) {
+            return Optional.empty();
+        }
+        return fromMessage(f.message());
+    }
 
     /** The package named in a scanner message, if it is in one of the known formats. */
     public static Optional<PackageRef> fromMessage(String message) {

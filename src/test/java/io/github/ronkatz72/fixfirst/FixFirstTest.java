@@ -429,6 +429,25 @@ class FixFirstTest {
     }
 
     @Test
+    void aRunComparedWithItsOwnReportHasNothingNew(@TempDir Path dir) throws Exception {
+        String baseline = dir.resolve("baseline.json").toString();
+        String[] scans = {fixture("semgrep.sarif"), fixture("trivy.sarif"), fixture("gitleaks.sarif")};
+        assertEquals(FixFirst.EXIT_OK,
+                run("--format", "json", "--output", baseline, scans[0], scans[1], scans[2]));
+
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline, scans[0], scans[1], scans[2]));
+        String report = out.toString(StandardCharsets.UTF_8);
+        assertTrue(report.contains(": 0 new, 0 disclosed, "), report);
+    }
+
+    @Test
+    void aMissingBaselineIsAnInputErrorWithoutAReport(@TempDir Path dir) throws Exception {
+        assertEquals(FixFirst.EXIT_INPUT_ERROR,
+                run("--baseline", dir.resolve("absent.json").toString(), fixture("semgrep.sarif")));
+        assertTrue(out.toString(StandardCharsets.UTF_8).isEmpty(), "no report without the comparison");
+    }
+
+    @Test
     void failOnExitsWithFiveWhenAFindingIsAtTheLevelOrAbove() throws Exception {
         // semgrep.sarif: one high and one medium finding.
         assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "medium", fixture("semgrep.sarif")));
