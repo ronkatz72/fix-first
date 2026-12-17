@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ronkatz72.fixfirst.baseline.Baseline;
 import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
+import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
@@ -70,7 +72,12 @@ public final class JsonReport implements ReportFormat {
         root.put("format", FORMAT);
         // The fix-first that made the report, since ranking and fingerprints can change.
         root.put("fixFirstVersion", version.isEmpty() ? null : version);
-        root.set("summary", summary(active, suppressed.size()));
+        ObjectNode summary = summary(active, suppressed.size());
+        Baseline baseline = context.baseline();
+        if (baseline != null) {
+            summary.set("baseline", comparison(baseline, active, v2));
+        }
+        root.set("summary", summary);
         root.set("intel", intel(context));
 
         ArrayNode findings = root.putArray("findings");
@@ -79,13 +86,32 @@ public final class JsonReport implements ReportFormat {
             ObjectNode node = NODES.objectNode();
             node.put("rank", rank++);
             node.setAll(finding(r, v2));
+            putState(node, baseline, r, v2);
             findings.add(node);
         }
         if (context.includeSuppressed()) {
             ArrayNode list = root.putArray("suppressed");
-            suppressed.forEach(r -> list.add(finding(r, v2)));
+            for (RankedFinding r : suppressed) {
+                ObjectNode node = finding(r, v2);
+                putState(node, baseline, r, v2);
+                list.add(node);
+            }
         }
         return root;
+    }
+
+    /** How many findings the baseline had, and how many of this run's are in each state. */
+    private static ObjectNode comparison(Baseline baseline, List<RankedFinding> active, Map<Finding, String> v2) {
+        ObjectNode node = NODES.objectNode();
+        node.put("findings", baseline.findings());
+        baseline.count(active, v2).forEach((state, n) -> node.put(state.label(), n));
+        return node;
+    }
+
+    private static void putState(ObjectNode node, Baseline baseline, RankedFinding r, Map<Finding, String> v2) {
+        if (baseline != null) {
+            node.put("baseline", baseline.stateOf(r.finding(), v2.get(r.finding())).label());
+        }
     }
 
     private static ObjectNode summary(List<RankedFinding> active, int suppressed) {
@@ -157,6 +183,9 @@ public final class JsonReport implements ReportFormat {
         node.put("ruleId", f.ruleId());
         node.put("message", f.message());
         node.set("location", location(f));
+        // Written as null for other findings, so a later run can tell this report from one
+        // made before the field existed.
+        node.set("package", dependency(f));
         // Keyed by version, as in SARIF's partialFingerprints: v1 as in the SARIF report, v2
         // for comparing runs, without the line of a code finding.
         ObjectNode fingerprints = node.putObject("fingerprints");
@@ -183,6 +212,15 @@ public final class JsonReport implements ReportFormat {
             dup.set("location", location(d));
         }
         return node;
+    }
+
+    /** The identity of a dependency, so that a comparison does not have to parse messages. */
+    private static ObjectNode dependency(Finding f) {
+        return PackageRef.of(f).map(p -> NODES.objectNode()
+                        .put("name", p.name())
+                        .put("version", p.version())
+                        .put("manifest", f.location().uri()))
+                .orElse(null);
     }
 
     private static ObjectNode location(Finding f) {

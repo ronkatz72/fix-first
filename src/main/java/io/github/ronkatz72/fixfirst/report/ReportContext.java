@@ -1,5 +1,7 @@
 package io.github.ronkatz72.fixfirst.report;
 
+import io.github.ronkatz72.fixfirst.baseline.Baseline;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,8 +14,14 @@ import java.util.Locale;
  * @param includeSuppressed also list findings the scanner marked as suppressed
  * @param kev               the KEV catalog used, or null when none was given
  * @param epss              the EPSS scores used, or null when none were given
+ * @param baseline          the earlier report to compare with, or null for no comparison
  */
-public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss) {
+public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline) {
+
+    /** A run that is not compared with an earlier one. */
+    public ReportContext(boolean includeSuppressed, Kev kev, Epss epss) {
+        this(includeSuppressed, kev, epss, null);
+    }
 
     /** The CISA KEV catalog used: its version (may be empty) and how many CVEs it lists. */
     public record Kev(String version, int cves) {

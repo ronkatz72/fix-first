@@ -1,5 +1,6 @@
 package io.github.ronkatz72.fixfirst.report;
 
+import io.github.ronkatz72.fixfirst.baseline.Baseline;
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.model.Finding;
@@ -43,7 +44,8 @@ public final class TextReport implements ReportFormat {
     @Override
     public void write(List<RankedFinding> ranked, ReportContext context, OutputStream out) {
         PrintStream ps = out instanceof PrintStream p ? p : new PrintStream(out, false, StandardCharsets.UTF_8);
-        print(ranked, ps, context.includeSuppressed(), context.intelSummary());
+        print(ranked, ps, context.includeSuppressed(), context.intelSummary(), FixFirstVersion.get(),
+                context.baseline());
         ps.flush();
     }
 
@@ -74,6 +76,11 @@ public final class TextReport implements ReportFormat {
     /** @param version fix-first's version for the summary, or empty when unknown (a dev build) */
     static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
                       String intelSummary, String version) {
+        print(ranked, out, includeSuppressed, intelSummary, version, null);
+    }
+
+    private static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
+                              String intelSummary, String version, Baseline baseline) {
         List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
         List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
 
@@ -107,6 +114,14 @@ public final class TextReport implements ReportFormat {
                             : "%d more suppressed by the scanner, not listed (use --include-suppressed)%n",
                     suppressed.size());
         }
+        Map<Finding, String> v2 = baseline == null ? Map.of() : JsonReport.fingerprintsV2(ranked);
+        if (baseline != null) {
+            Map<Baseline.State, Integer> states = baseline.count(active, v2);
+            out.printf("Compared with a baseline of %d %s: %d new, %d disclosed, %d unchanged%n",
+                    baseline.findings(), baseline.findings() == 1 ? "finding" : "findings",
+                    states.get(Baseline.State.NEW), states.get(Baseline.State.DISCLOSED),
+                    states.get(Baseline.State.UNCHANGED));
+        }
         // Which fix-first made the report: ranking and fingerprints can change between versions.
         if (!version.isEmpty()) {
             out.printf("Ranked by fix-first %s%n", clean(version));
@@ -120,23 +135,31 @@ public final class TextReport implements ReportFormat {
 
         int rank = 1;
         for (RankedFinding r : active) {
-            printFinding(out, String.format(Locale.ROOT, "%3d.", rank++), r);
+            printFinding(out, String.format(Locale.ROOT, "%3d.", rank++), r, state(baseline, r, v2));
         }
 
         if (includeSuppressed && !suppressed.isEmpty()) {
             out.printf("%nSuppressed by the scanner (%d), not ranked:%n%n", suppressed.size());
             for (RankedFinding r : suppressed) {
-                printFinding(out, "   -", r);
+                printFinding(out, "   -", r, state(baseline, r, v2));
             }
         }
     }
 
-    private static void printFinding(PrintStream out, String marker, RankedFinding r) {
+    /** The state column, padded to the longest label; empty without a baseline. */
+    private static String state(Baseline baseline, RankedFinding r, Map<Finding, String> v2) {
+        return baseline == null ? ""
+                : String.format(Locale.ROOT, "%-9s  ", baseline.stateOf(r.finding(), v2.get(r.finding())).label());
+    }
+
+    private static void printFinding(PrintStream out, String marker, RankedFinding r, String state) {
         Finding f = r.finding();
         String score = f.securitySeverity() != null
                 ? String.format(Locale.ROOT, "%.1f", f.securitySeverity())
                 : "-";
-        out.printf("%s %-8s %4s  [%s] %s%n", marker, r.priority(), score, clean(f.tool()), clean(f.ruleId()));
+        // The state comes before the tool and rule: scanner text must not be able to imitate it.
+        out.printf("%s %-8s %4s  %s[%s] %s%n", marker, r.priority(), score, state, clean(f.tool()),
+                clean(f.ruleId()));
         out.printf("     %s%n", clean(f.location().toString()));
 
         List<String> tags = new ArrayList<>();

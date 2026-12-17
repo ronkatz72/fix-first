@@ -257,6 +257,7 @@ Options:
 | `--format FORMAT` | `text` (default), `json` or `sarif`. See [output formats](#output-formats). |
 | `--output FILE` | Write the report to `FILE` instead of standard output. An existing file is replaced in one step, and only once the new report has been written completely: a failed run leaves the previous one. It may be a fix-first report that is also in the input (skipped as input), but not a scanner's file. |
 | `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. This happens only once the new report has been written; if it then cannot be moved into place, the previous one is moved back, and standard error says where it is. |
+| `--baseline FILE` | Compare with the JSON report of an earlier run. See [comparing with a baseline](#comparing-with-a-baseline). |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
 | `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above: `critical`, `high`, `medium`, `low` or `info`. The priority is fix-first's, so a HIGH finding that is in KEV counts as critical. Suppressed findings do not count. The report is written first, and the reason goes to standard error, so the report is the same with or without this option. See [failing a build](#failing-a-build). |
 | `-h`, `--help` | Show help. |
@@ -362,6 +363,43 @@ The job log shows why, for example `failing: 2 findings at critical (--fail-on c
 built. Comparing with a previous report, to fail only on what is new or got more urgent, is
 planned in [#26](https://github.com/ronkatz72/fix-first/issues/26).
 
+### Comparing with a baseline
+
+`--baseline FILE` compares this run with the JSON report of an earlier one, for example the
+report of the commit a pull request branches from. It is not in a release yet (after 0.4.0).
+
+```bash
+# on main
+java -jar fix-first.jar --include-suppressed --format json --output baseline.json *.sarif
+# on the branch
+java -jar fix-first.jar --baseline baseline.json *.sarif
+```
+
+The summary gets one line, for example
+`Compared with a baseline of 68 findings: 3 new, 1 disclosed, 64 unchanged`, and each finding
+is marked with its state:
+
+| State | A dependency | Any other finding |
+|---|---|---|
+| `new` | This package name, version and manifest were not in the baseline. | Its `fixFirst/v2` fingerprint was not in the baseline. |
+| `disclosed` | The package was there, and this advisory (CVE, or rule id without one) is new. | Not used. |
+| `unchanged` | The package and the advisory were there. | The fingerprint was there. |
+
+- The ranking does not change, and neither does the exit code.
+- Priority is not compared yet: a finding that entered CISA KEV since the baseline is still
+  `unchanged`. Raised, lowered and fixed findings are planned
+  ([#26](https://github.com/ronkatz72/fix-first/issues/26)).
+- Line numbers do not count, so adding lines above a finding does not make it new.
+- Manifest paths are compared as written, apart from `\` and a leading `./` or `/`. A scanner
+  that starts reporting paths from another root makes its dependencies look new. So can a
+  different set of scanners, which may change the tool that a merged finding is shown from.
+- Make the baseline with `--include-suppressed`. Otherwise a finding that was suppressed then
+  and is not now counts as `new`.
+- A baseline that is missing, unreadable, not a JSON report with format `fix-first/1`, or
+  made by fix-first 0.4.0 or earlier stops the run with exit code 3. Those older reports lack
+  the `package` field (and before 0.4.0 the `fixFirst/v2` fingerprint), so make a new
+  baseline from the same commit.
+
 ## Output formats
 
 `--format` chooses who the report is for. All three carry the same ranking.
@@ -399,16 +437,24 @@ only added, never renamed or removed.
   "findings": [ {
       "rank", "priority", "severity", "score", "raised",
       "tool", "ruleId", "message", "location": {"uri", "line"},
+      "package": {"name", "version", "manifest"} or null,
       "fingerprints": {"fixFirst/v1", "fixFirst/v2"},
       "cves", "cwes", "owaspTop10": [ {"id", "name"} ],
       "kev":  {"cve", "dateAdded", "dueDate", "ransomware"} or null,
       "epss": {"cve", "score", "percentile"} or null,
       "reasons", "reportedBy",
-      "duplicates": [ {"tool", "ruleId", "severity", "score", "message", "location"} ]
+      "duplicates": [ {"tool", "ruleId", "severity", "score", "message", "location"} ],
+      "baseline": "new", "disclosed" or "unchanged"   (only with --baseline)
   } ],
   "suppressed": [ ... ]   (only with --include-suppressed)
 }
 ```
+
+`package` is set for dependency findings: a CVE or other advisory whose package and version
+fix-first could read from the message. `manifest` is the location's `uri`. With `--baseline`,
+`summary` also has `"baseline": {"findings", "new", "disclosed", "unchanged"}`, where
+`findings` is the number in the baseline. SARIF output carries these counts, not yet a state
+per result.
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
 version; the text report says it too, as "Ranked by fix-first 0.4.0" in its summary.
@@ -452,8 +498,8 @@ action, instead of uploading each scanner's file:
   scanner's own identity or the message, but not the line (see [JSON](#json)). The same
   vulnerability keeps its fingerprint when another scanner reports it next time, and a code
   finding keeps its alert, with its history, when lines are added above it. Up to 0.3.0 the
-  SARIF report used `fixFirst/v1`, which includes the line; moving from 0.3.0 or earlier to
-  0.4.0 or later, each alert is closed and opened again once.
+  SARIF report used `fixFirst/v1`, which includes the line. In the demo repository the move
+  to 0.4.0 kept the existing alerts.
 - **Why, in the message.** The scanner's message is followed by fix-first's verdict, for
   example `fix-first: critical (raised from high). In CISA KEV since 2023-03-10. Reported by
   Trivy, osv-scanner, grype.` The full ranking data is in each result's `properties`, in the
@@ -676,6 +722,8 @@ Scanner output is treated as untrusted input, because it often comes from CI job
 build third-party code:
 
 - Input size and JSON nesting depth are capped, to avoid resource exhaustion.
+- A `--baseline` file decides what counts as new, so take it from a place the change being
+  checked cannot write to, such as an artifact of the main branch, not a file in the branch.
 - Malformed input fails with a clear error and a non-zero exit code, never a partial report.
   That includes a file that is valid JSON but malformed inside (a run or result that is not
   an object, `results` that is not an array): read as "no findings", it would make a scan

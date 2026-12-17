@@ -1,5 +1,7 @@
 package io.github.ronkatz72.fixfirst;
 
+import io.github.ronkatz72.fixfirst.baseline.Baseline;
+import io.github.ronkatz72.fixfirst.baseline.BaselineLoadException;
 import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.intel.IntelLoadException;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
@@ -87,6 +89,11 @@ public final class FixFirst {
               --keep-previous        Before replacing FILE, rename it to
                                      FILE.<date and time it was written>.
 
+            Comparing with an earlier run:
+              --baseline FILE        A JSON report of an earlier run. Each finding is marked
+                                     new, disclosed (a new advisory for a package that was
+                                     there) or unchanged. The ranking does not change.
+
             Failing a build:
               --fail-on LEVEL        Exit with 5 if any finding has a priority of LEVEL
                                      or above: critical, high, medium, low or info.
@@ -108,7 +115,8 @@ public final class FixFirst {
             """;
 
     private static final List<String> VALUE_OPTIONS =
-            List.of("--kev", "--epss", "--epss-threshold", "--format", "--output", "--fail-on");
+            List.of("--kev", "--epss", "--epss-threshold", "--format", "--output", "--fail-on",
+                    "--baseline");
 
     private FixFirst() {
     }
@@ -206,6 +214,7 @@ public final class FixFirst {
         EpssScores epss = EpssScores.empty();
         ReportContext.Kev kevUsed = null;
         ReportContext.Epss epssUsed = null;
+        Baseline baseline = null;
         try {
             if (values.containsKey("--kev")) {
                 kev = KevCatalog.load(Path.of(values.get("--kev")));
@@ -215,7 +224,12 @@ public final class FixFirst {
                 epss = EpssScores.load(Path.of(values.get("--epss")));
                 epssUsed = new ReportContext.Epss(epss.scoreDate(), epss.size(), threshold);
             }
-        } catch (IntelLoadException e) {
+            if (values.containsKey("--baseline")) {
+                // A baseline that cannot be read stops the run: going on without the
+                // comparison would look like a comparison that found nothing.
+                baseline = Baseline.load(Path.of(values.get("--baseline")));
+            }
+        } catch (IntelLoadException | BaselineLoadException e) {
             error(err, e.getMessage());
             return EXIT_INPUT_ERROR;
         } catch (InvalidPathException e) {
@@ -259,7 +273,7 @@ public final class FixFirst {
         }
 
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
-        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed);
+        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline);
         if (!values.containsKey("--output")) {
             try {
                 format.write(ranked, context, out);
