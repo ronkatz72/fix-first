@@ -2,6 +2,7 @@ package io.github.ronkatz72.fixfirst;
 
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
 import io.github.ronkatz72.fixfirst.baseline.BaselineLoadException;
+import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.intel.IntelLoadException;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
@@ -92,13 +93,19 @@ public final class FixFirst {
             Comparing with an earlier run:
               --baseline FILE        A JSON report of an earlier run. Each finding is marked
                                      new, disclosed (a new advisory for a package that was
-                                     there) or unchanged. The ranking does not change.
+                                     there), raised, lowered or unchanged, and the
+                                     summary counts the ones that are fixed. The ranking
+                                     does not change.
 
             Failing a build:
               --fail-on LEVEL        Exit with 5 if any finding has a priority of LEVEL
                                      or above: critical, high, medium, low or info.
                                      The report is written first. Suppressed findings
                                      do not count.
+              --fail-on-new LEVEL    With --baseline: exit with 5 if a new finding has a
+                                     priority of LEVEL or above.
+              --fail-on-raised LEVEL With --baseline: exit with 5 if a disclosed or raised
+                                     finding has a priority of LEVEL or above.
 
             Other options:
               --include-suppressed   Also list findings the scanner marked as
@@ -116,7 +123,7 @@ public final class FixFirst {
 
     private static final List<String> VALUE_OPTIONS =
             List.of("--kev", "--epss", "--epss-threshold", "--format", "--output", "--fail-on",
-                    "--baseline");
+                    "--baseline", "--fail-on-new", "--fail-on-raised");
 
     private FixFirst() {
     }
@@ -196,6 +203,25 @@ public final class FixFirst {
             if (failOn == null) {
                 usageError = "--fail-on must be critical, high, medium, low or info, was: "
                         + values.get("--fail-on");
+            }
+        }
+        Severity failOnNew = null;
+        Severity failOnRaised = null;
+        for (String option : List.of("--fail-on-new", "--fail-on-raised")) {
+            if (usageError != null || !values.containsKey(option)) {
+                continue;
+            }
+            Severity level = severityNamed(values.get(option)).orElse(null);
+            if (level == null) {
+                usageError = option + " must be critical, high, medium, low or info, was: " + values.get(option);
+            } else if (!values.containsKey("--baseline")) {
+                // Without a baseline nothing is new, so the option could never fail: a build
+                // that was meant to be gated would pass.
+                usageError = option + " needs --baseline";
+            } else if (option.equals("--fail-on-new")) {
+                failOnNew = level;
+            } else {
+                failOnRaised = level;
             }
         }
         if (usageError == null && keepPrevious && !values.containsKey("--output")) {
@@ -281,7 +307,7 @@ public final class FixFirst {
                 error(err, "cannot write the report: " + e.getMessage());
                 return EXIT_OUTPUT_ERROR;
             }
-            return failOn(ranked, failOn, err);
+            return failures(ranked, failOn, baseline, failOnNew, failOnRaised, err);
         }
         Path target;
         try {
@@ -327,7 +353,64 @@ public final class FixFirst {
         }
         // On standard error, like the warnings: standard output stays the report's alone.
         kept.ifPresent(k -> err.println("note: kept the previous report as " + TextReport.clean(k.toString())));
-        return failOn(ranked, failOn, err);
+        return failures(ranked, failOn, baseline, failOnNew, failOnRaised, err);
+    }
+
+    /** The exit code once the report is written, for every failure option that was given. */
+    static int failures(List<RankedFinding> ranked, Severity failOn, Baseline baseline, Severity failOnNew,
+                        Severity failOnRaised, PrintStream err) {
+        int all = failOn(ranked, failOn, err);
+        int changed = failOnChanges(ranked, baseline, failOnNew, failOnRaised, err);
+        return all == EXIT_OK && changed == EXIT_OK ? EXIT_OK : EXIT_FAIL_ON;
+    }
+
+    /**
+     * {@link #EXIT_FAIL_ON} when --fail-on-new or --fail-on-raised finds what it looks for. Lowered
+     * and fixed findings never fail a build, and the ranking is the same with or without
+     * these options, like with --fail-on.
+     */
+    static int failOnChanges(List<RankedFinding> ranked, Baseline baseline, Severity onNew, Severity onRaised,
+                             PrintStream err) {
+        if (baseline == null || (onNew == null && onRaised == null)) {
+            return EXIT_OK;
+        }
+        Map<Finding, String> v2 = Fingerprint.v2(ranked.stream().map(RankedFinding::finding).toList());
+        long added = 0;
+        long urgent = 0;
+        for (RankedFinding r : ranked) {
+            if (r.finding().suppressed()) {
+                continue;
+            }
+            Baseline.State state = baseline.stateOf(r, v2.get(r.finding()));
+            if (state == Baseline.State.NEW && atOrAbove(r, onNew)) {
+                added++;
+            } else if ((state == Baseline.State.DISCLOSED || state == Baseline.State.RAISED)
+                    && atOrAbove(r, onRaised)) {
+                urgent++;
+            }
+        }
+        if (added > 0) {
+            err.println("failing: " + added + (added == 1 ? " new finding" : " new findings") + " at "
+                    + levelName(onNew) + " (--fail-on-new " + name(onNew) + ")");
+        }
+        if (urgent > 0) {
+            err.println("failing: " + urgent + (urgent == 1 ? " disclosed or raised finding"
+                    : " disclosed or raised findings") + " at " + levelName(onRaised)
+                    + " (--fail-on-raised " + name(onRaised) + ")");
+        }
+        return added + urgent > 0 ? EXIT_FAIL_ON : EXIT_OK;
+    }
+
+    private static boolean atOrAbove(RankedFinding r, Severity level) {
+        return level != null && r.priority().ordinal() <= level.ordinal();
+    }
+
+    private static String name(Severity level) {
+        return level.name().toLowerCase(Locale.ROOT);
+    }
+
+    private static String levelName(Severity level) {
+        return name(level) + (level == Severity.CRITICAL ? "" : " or above");
     }
 
     /**

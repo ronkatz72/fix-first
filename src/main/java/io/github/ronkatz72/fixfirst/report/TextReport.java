@@ -117,10 +117,12 @@ public final class TextReport implements ReportFormat {
         Map<Finding, String> v2 = baseline == null ? Map.of() : JsonReport.fingerprintsV2(ranked);
         if (baseline != null) {
             Map<Baseline.State, Integer> states = baseline.count(active, v2);
-            out.printf("Compared with a baseline of %d %s: %d new, %d disclosed, %d unchanged%n",
+            out.printf("Compared with a baseline of %d %s: %d new, %d disclosed, %d raised, %d lowered,"
+                            + " %d unchanged, %d fixed%n",
                     baseline.findings(), baseline.findings() == 1 ? "finding" : "findings",
                     states.get(Baseline.State.NEW), states.get(Baseline.State.DISCLOSED),
-                    states.get(Baseline.State.UNCHANGED));
+                    states.get(Baseline.State.RAISED), states.get(Baseline.State.LOWERED),
+                    states.get(Baseline.State.UNCHANGED), baseline.fixed(ranked, v2));
         }
         // Which fix-first made the report: ranking and fingerprints can change between versions.
         if (!version.isEmpty()) {
@@ -149,7 +151,7 @@ public final class TextReport implements ReportFormat {
     /** The state column, padded to the longest label; empty without a baseline. */
     private static String state(Baseline baseline, RankedFinding r, Map<Finding, String> v2) {
         return baseline == null ? ""
-                : String.format(Locale.ROOT, "%-9s  ", baseline.stateOf(r.finding(), v2.get(r.finding())).label());
+                : String.format(Locale.ROOT, "%-9s  ", baseline.stateOf(r, v2.get(r.finding())).label());
     }
 
     private static void printFinding(PrintStream out, String marker, RankedFinding r, String state) {

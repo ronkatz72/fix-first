@@ -75,7 +75,7 @@ public final class JsonReport implements ReportFormat {
         ObjectNode summary = summary(active, suppressed.size());
         Baseline baseline = context.baseline();
         if (baseline != null) {
-            summary.set("baseline", comparison(baseline, active, v2));
+            summary.set("baseline", comparison(baseline, active, ranked, v2));
         }
         root.set("summary", summary);
         root.set("intel", intel(context));
@@ -100,17 +100,22 @@ public final class JsonReport implements ReportFormat {
         return root;
     }
 
-    /** How many findings the baseline had, and how many of this run's are in each state. */
-    private static ObjectNode comparison(Baseline baseline, List<RankedFinding> active, Map<Finding, String> v2) {
+    /**
+     * How many findings the baseline had, how many of this run's are in each state, and how
+     * many of the baseline's are gone.
+     */
+    private static ObjectNode comparison(Baseline baseline, List<RankedFinding> active,
+                                         List<RankedFinding> all, Map<Finding, String> v2) {
         ObjectNode node = NODES.objectNode();
         node.put("findings", baseline.findings());
         baseline.count(active, v2).forEach((state, n) -> node.put(state.label(), n));
+        node.put("fixed", baseline.fixed(all, v2));
         return node;
     }
 
     private static void putState(ObjectNode node, Baseline baseline, RankedFinding r, Map<Finding, String> v2) {
         if (baseline != null) {
-            node.put("baseline", baseline.stateOf(r.finding(), v2.get(r.finding())).label());
+            node.put("baseline", baseline.stateOf(r, v2.get(r.finding())).label());
         }
     }
 

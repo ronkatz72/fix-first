@@ -440,6 +440,79 @@ class FixFirstTest {
         assertTrue(report.contains(": 0 new, 0 disclosed, "), report);
     }
 
+    private String baselineOf(Path dir, String... scans) throws Exception {
+        String baseline = dir.resolve("baseline.json").toString();
+        String[] args = new String[scans.length + 3];
+        args[0] = "--format";
+        args[1] = "json";
+        args[2] = "--output=" + baseline;
+        System.arraycopy(scans, 0, args, 3, scans.length);
+        assertEquals(FixFirst.EXIT_OK, run(args));
+        return baseline;
+    }
+
+    @Test
+    void failOnNewExitsWithFiveWhenAScanAddsAFinding(@TempDir Path dir) throws Exception {
+        String baseline = baselineOf(dir, fixture("trivy.sarif"));
+
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--baseline", baseline, "--fail-on-new", "info",
+                fixture("trivy.sarif"), fixture("gitleaks.sarif")));
+        String reason = err.toString(StandardCharsets.UTF_8);
+        assertTrue(reason.contains("failing: ") && reason.contains(" at info or above (--fail-on-new info)"), reason);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("Compared with a baseline of"),
+                "the report is written before the run fails");
+    }
+
+    @Test
+    void failOnNewAndFailOnRaisedPassWhenNothingChanged(@TempDir Path dir) throws Exception {
+        String baseline = baselineOf(dir, fixture("trivy.sarif"), fixture("gitleaks.sarif"));
+
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline, "--fail-on-new", "info",
+                "--fail-on-raised", "info", fixture("trivy.sarif"), fixture("gitleaks.sarif")));
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aFindingThatIsGoneIsCountedAsFixedAndNeverFailsTheBuild(@TempDir Path dir) throws Exception {
+        String baseline = baselineOf(dir, fixture("trivy.sarif"), fixture("gitleaks.sarif"));
+
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline, "--fail-on-new", "info",
+                "--fail-on-raised", "info", fixture("trivy.sarif")));
+        assertTrue(out.toString(StandardCharsets.UTF_8).matches("(?s).*, [1-9][0-9]* fixed\\R.*"),
+                out.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aFindingThatEntersKevIsRaisedAndFailOnRaisedFailsTheBuild(@TempDir Path dir) throws Exception {
+        String baseline = baselineOf(dir, fixture("trivy.sarif"));
+
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline, "--fail-on-new", "info", fixture("trivy.sarif")),
+                "nothing is new, and the exit code is 0 without --fail-on-raised");
+        out.reset();
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--baseline", baseline, "--kev", intel("kev.json"),
+                "--fail-on-raised", "info", fixture("trivy.sarif")));
+        assertTrue(out.toString(StandardCharsets.UTF_8).matches("(?s).*, [1-9][0-9]* raised,.*"),
+                out.toString(StandardCharsets.UTF_8));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("disclosed or raised finding"),
+                err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void failOnNewAndFailOnRaisedNeedABaselineAndALevel() throws Exception {
+        for (String option : new String[] {"--fail-on-new", "--fail-on-raised"}) {
+            out.reset();
+            err.reset();
+            assertEquals(FixFirst.EXIT_USAGE, run(option, "high", fixture("trivy.sarif")), option);
+            assertTrue(err.toString(StandardCharsets.UTF_8).contains(option + " needs --baseline"),
+                    err.toString(StandardCharsets.UTF_8));
+            assertTrue(out.toString(StandardCharsets.UTF_8).isEmpty(), "nothing is ranked after a usage error");
+            err.reset();
+            assertEquals(FixFirst.EXIT_USAGE, run(option, "urgent", "--baseline", "b.json", fixture("trivy.sarif")));
+            assertTrue(err.toString(StandardCharsets.UTF_8).contains(option + " must be critical, high"),
+                    err.toString(StandardCharsets.UTF_8));
+        }
+    }
+
     @Test
     void aMissingBaselineIsAnInputErrorWithoutAReport(@TempDir Path dir) throws Exception {
         assertEquals(FixFirst.EXIT_INPUT_ERROR,
