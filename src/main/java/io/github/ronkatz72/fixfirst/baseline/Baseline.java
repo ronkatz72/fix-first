@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import io.github.ronkatz72.fixfirst.report.JsonReport;
 
@@ -20,6 +21,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,11 +32,14 @@ import java.util.Set;
 
 /**
  * The JSON report of an earlier run, reduced to what is needed to say which findings of this
- * run are new (#26). It labels findings and never changes their ranking.
+ * run are new, more urgent, less urgent or gone (#26). It labels findings and never changes
+ * their ranking.
  *
  * <p>A dependency is known by its package, version and manifest, read from the report's
  * {@code package} field and never from the old message, which is scanner text whose wording
  * changes between versions. Anything else is known by its {@code fixFirst/v2} fingerprint.
+ * What the baseline recorded of a known finding's urgency, its priority and whether it was
+ * in CISA KEV, is what raised and lowered are measured against.
  *
  * <p>The file is untrusted input like any other, and is rejected as a whole when any part of
  * it cannot be used: a finding left out would later be reported as new.
@@ -48,19 +53,41 @@ public final class Baseline {
 
     /** What this run's finding is, compared with the baseline. */
     public enum State {
-        NEW, DISCLOSED, UNCHANGED;
+        /** The vulnerable thing itself was not there before. */
+        NEW,
+        /** A dependency that was there, with an advisory that was not. */
+        DISCLOSED,
+        /** Same finding, a higher priority, or in CISA KEV now and not then. */
+        RAISED,
+        /** Same finding, a lower priority, or no longer in CISA KEV. */
+        LOWERED,
+        UNCHANGED;
 
         public String label() {
             return name().toLowerCase(Locale.ROOT);
         }
     }
 
-    /** A package of the baseline and the advisory one of its findings was about. */
-    private record Known(PackageRef pkg, String manifest, Set<String> advisories) {
+    /** How urgent a finding was in the baseline. */
+    private record Prior(Severity priority, boolean kev) {
+        /** For findings that are one here and several there: the most urgent of them. */
+        Prior mostUrgent(Prior other) {
+            return new Prior(priority.ordinal() <= other.priority.ordinal() ? priority : other.priority,
+                    kev || other.kev);
+        }
+    }
+
+    /** A package, and the advisories of one finding about it, in the baseline or in this run. */
+    private record Known(PackageRef pkg, String manifest, Set<String> advisories, Prior prior) {
     }
 
     private final int findings;
-    private final Set<String> fingerprints = new HashSet<>();
+    /** By {@code fixFirst/v2}, for every finding of the baseline. */
+    private final Map<String, Prior> priors = new HashMap<>();
+    /** The fingerprints of ranked findings that are not dependencies: what can become fixed. */
+    private final Set<String> rankedFingerprints = new HashSet<>();
+    /** The ranked dependency findings, for the same reason. */
+    private final List<Known> rankedDependencies = new ArrayList<>();
     /** By artifact and version, which every match of {@link PackageRef#sameAs} shares. */
     private final Map<String, List<Known>> packages = new HashMap<>();
 
@@ -74,24 +101,51 @@ public final class Baseline {
     }
 
     /** @param fingerprint the finding's {@code fixFirst/v2} value in this run */
-    public State stateOf(Finding f, String fingerprint) {
+    public State stateOf(RankedFinding r, String fingerprint) {
+        Finding f = r.finding();
         PackageRef pkg = PackageRef.of(f).orElse(null);
+        Prior was;
         if (pkg == null) {
-            return fingerprints.contains(fingerprint) ? State.UNCHANGED : State.NEW;
-        }
-        String manifest = normalize(f.location().uri());
-        Set<String> known = new HashSet<>();
-        boolean present = false;
-        for (Known k : packages.getOrDefault(key(pkg), List.of())) {
-            if (k.manifest().equals(manifest) && k.pkg().sameAs(pkg)) {
-                present = true;
-                known.addAll(k.advisories());
+            was = priors.get(fingerprint);
+            if (was == null) {
+                return State.NEW;
+            }
+        } else {
+            String manifest = normalize(f.location().uri());
+            Set<String> advisories = advisories(f.cves(), f.ruleId());
+            Set<String> known = new HashSet<>();
+            Prior seen = null;
+            boolean present = false;
+            for (Known k : packages.getOrDefault(key(pkg), List.of())) {
+                if (k.manifest().equals(manifest) && k.pkg().sameAs(pkg)) {
+                    present = true;
+                    known.addAll(k.advisories());
+                    if (!Collections.disjoint(k.advisories(), advisories)) {
+                        seen = seen == null ? k.prior() : seen.mostUrgent(k.prior());
+                    }
+                }
+            }
+            if (!present) {
+                return State.NEW;
+            }
+            if (!known.containsAll(advisories)) {
+                return State.DISCLOSED;
+            }
+            was = seen;
+            if (was == null) {
+                return State.UNCHANGED;
             }
         }
-        if (!present) {
-            return State.NEW;
+        // Severity is declared from CRITICAL down, so a smaller ordinal is more urgent.
+        int now = r.priority().ordinal();
+        int then = was.priority().ordinal();
+        if (now != then) {
+            return now < then ? State.RAISED : State.LOWERED;
         }
-        return known.containsAll(advisories(f.cves(), f.ruleId())) ? State.UNCHANGED : State.DISCLOSED;
+        if (r.inKev() != was.kev()) {
+            return r.inKev() ? State.RAISED : State.LOWERED;
+        }
+        return State.UNCHANGED;
     }
 
     /**
@@ -104,8 +158,46 @@ public final class Baseline {
         for (State s : State.values()) {
             counts.put(s, 0);
         }
-        ranked.forEach(r -> counts.merge(stateOf(r.finding(), v2.get(r.finding())), 1, Integer::sum));
+        ranked.forEach(r -> counts.merge(stateOf(r, v2.get(r.finding())), 1, Integer::sum));
         return counts;
+    }
+
+    /**
+     * How many of the baseline's ranked findings are not in this run. A dependency finding is
+     * gone when none of its advisories is reported any more for that package and manifest, so
+     * a finding that lost one of two CVEs is not fixed. A finding that this run has but the
+     * scanner now suppresses is not fixed either: it is hidden, not gone.
+     *
+     * @param all this run's findings, suppressed ones too
+     * @param v2  the run's {@code fixFirst/v2} values, by finding
+     */
+    public int fixed(List<RankedFinding> all, Map<Finding, String> v2) {
+        Set<String> fingerprints = new HashSet<>();
+        Map<String, List<Known>> reported = new HashMap<>();
+        for (RankedFinding r : all) {
+            Finding f = r.finding();
+            fingerprints.add(v2.get(f));
+            PackageRef pkg = PackageRef.of(f).orElse(null);
+            if (pkg != null) {
+                reported.computeIfAbsent(key(pkg), k -> new ArrayList<>()).add(new Known(
+                        pkg, normalize(f.location().uri()), advisories(f.cves(), f.ruleId()), null));
+            }
+        }
+        int fixed = 0;
+        for (String fingerprint : rankedFingerprints) {
+            if (!fingerprints.contains(fingerprint)) {
+                fixed++;
+            }
+        }
+        for (Known k : rankedDependencies) {
+            boolean stillThere = reported.getOrDefault(key(k.pkg()), List.of()).stream()
+                    .anyMatch(r -> r.manifest().equals(k.manifest()) && r.pkg().sameAs(k.pkg())
+                            && !Collections.disjoint(r.advisories(), k.advisories()));
+            if (!stillThere) {
+                fixed++;
+            }
+        }
+        return fixed;
     }
 
     public static Baseline load(Path file) throws BaselineLoadException {
@@ -144,7 +236,7 @@ public final class Baseline {
         }
         Baseline baseline = new Baseline(ranked.size());
         for (JsonNode finding : ranked) {
-            baseline.add(finding, file);
+            baseline.add(finding, file, true);
         }
         // There only when the earlier run used --include-suppressed. A suppressed finding was
         // there all the same, so it is not new when the suppression is removed.
@@ -153,12 +245,12 @@ public final class Baseline {
             throw new BaselineLoadException(file + " has a \"suppressed\" that is not an array");
         }
         for (JsonNode finding : suppressed) {
-            baseline.add(finding, file);
+            baseline.add(finding, file, false);
         }
         return baseline;
     }
 
-    private void add(JsonNode finding, Path file) throws BaselineLoadException {
+    private void add(JsonNode finding, Path file, boolean ranked) throws BaselineLoadException {
         // Reports of 0.4.0 and earlier have no "package", and before 0.4.0 no v2 either.
         // Guessing either from other fields would call old findings new, or new ones old.
         if (!finding.has("package") || !finding.path("fingerprints").path(Fingerprint.V2).isTextual()) {
@@ -166,9 +258,20 @@ public final class Baseline {
                     + Fingerprint.V2 + ", as in reports of fix-first 0.4.0 and earlier;"
                     + " make a new baseline with this version");
         }
-        fingerprints.add(finding.path("fingerprints").path(Fingerprint.V2).textValue());
+        // What raised and lowered are measured against. A report that lacks either is
+        // damaged: guessing "unchanged" would hide a finding that became urgent.
+        JsonNode kev = finding.path("kev");
+        if (!(kev.isNull() || kev.isObject())) {
+            throw new BaselineLoadException(file + " has a finding without a valid \"kev\"");
+        }
+        Prior prior = new Prior(priority(finding.path("priority"), file), kev.isObject());
+        String fingerprint = finding.path("fingerprints").path(Fingerprint.V2).textValue();
+        priors.merge(fingerprint, prior, Prior::mostUrgent);
         JsonNode pkg = finding.get("package");
         if (pkg.isNull()) {
+            if (ranked) {
+                rankedFingerprints.add(fingerprint);
+            }
             return;
         }
         JsonNode name = pkg.path("name");
@@ -189,8 +292,22 @@ public final class Baseline {
             ids.add(cve.textValue());
         }
         PackageRef ref = new PackageRef(name.textValue(), version.textValue());
-        packages.computeIfAbsent(key(ref), k -> new ArrayList<>()).add(new Known(
-                ref, normalize(manifest.textValue()), advisories(ids, ruleId.textValue())));
+        Known known = new Known(ref, normalize(manifest.textValue()), advisories(ids, ruleId.textValue()), prior);
+        packages.computeIfAbsent(key(ref), k -> new ArrayList<>()).add(known);
+        if (ranked) {
+            rankedDependencies.add(known);
+        }
+    }
+
+    private static Severity priority(JsonNode node, Path file) throws BaselineLoadException {
+        if (node.isTextual()) {
+            for (Severity s : Severity.values()) {
+                if (s.name().equalsIgnoreCase(node.textValue())) {
+                    return s;
+                }
+            }
+        }
+        throw new BaselineLoadException(file + " has a finding without a valid \"priority\"");
     }
 
     private static String key(PackageRef p) {

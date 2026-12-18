@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst.baseline;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
+import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.Severity;
@@ -18,6 +19,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
@@ -47,10 +49,30 @@ class BaselineTest {
                 .toList();
     }
 
-    private Path report(ReportContext context, Finding... findings) throws Exception {
+    /** With a priority of its own, and optionally an entry in CISA KEV. */
+    private static RankedFinding at(Finding f, Severity priority, boolean kev) {
+        KevCatalog.Entry entry = kev
+                ? new KevCatalog.Entry(f.ruleId(), LocalDate.of(2030, 1, 1), LocalDate.of(2030, 2, 1), false)
+                : null;
+        return new RankedFinding(f, priority, entry, null, null, null, List.of());
+    }
+
+    private Path reportOf(ReportContext context, List<RankedFinding> ranked) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ReportFormat.named("json").orElseThrow().write(ranked(findings), context, out);
+        ReportFormat.named("json").orElseThrow().write(ranked, context, out);
         return Files.write(dir.resolve("baseline.json"), out.toByteArray());
+    }
+
+    private Path report(ReportContext context, Finding... findings) throws Exception {
+        return reportOf(context, ranked(findings));
+    }
+
+    private Baseline baselineAt(RankedFinding... findings) throws Exception {
+        return Baseline.load(reportOf(ReportContext.withoutIntel(false), List.of(findings)));
+    }
+
+    private static int fixed(Baseline baseline, Finding... now) {
+        return baseline.fixed(ranked(now), Fingerprint.v2(List.of(now)));
     }
 
     private Baseline baselineOf(Finding... findings) throws Exception {
@@ -58,7 +80,11 @@ class BaselineTest {
     }
 
     private static Baseline.State state(Baseline baseline, Finding f) {
-        return baseline.stateOf(f, Fingerprint.v2(List.of(f)).get(f));
+        return state(baseline, ranked(f).get(0));
+    }
+
+    private static Baseline.State state(Baseline baseline, RankedFinding r) {
+        return baseline.stateOf(r, Fingerprint.v2(List.of(r.finding())).get(r.finding()));
     }
 
     @Test
@@ -136,14 +162,16 @@ class BaselineTest {
         ByteArrayOutputStream text = new ByteArrayOutputStream();
         ReportFormat.named("text").orElseThrow().write(ranked(old, added), context, text);
         String shown = text.toString(StandardCharsets.UTF_8);
-        assertTrue(shown.contains("Compared with a baseline of 1 finding: 1 new, 0 disclosed, 1 unchanged"), shown);
+        assertTrue(shown.contains("Compared with a baseline of 1 finding: 1 new, 0 disclosed, 0 raised, 0 lowered,"
+                + " 1 unchanged, 0 fixed"), shown);
         assertTrue(shown.contains("unchanged  [Semgrep OSS]"), shown);
         assertTrue(shown.contains("new        [Semgrep OSS]"), shown);
 
         JsonNode json = new ObjectMapper().readTree(report(context, old, added).toFile());
         assertEquals("unchanged", json.get("findings").get(0).get("baseline").asText());
         assertEquals("new", json.get("findings").get(1).get("baseline").asText());
-        assertEquals("{\"findings\":1,\"new\":1,\"disclosed\":0,\"unchanged\":1}",
+        assertEquals("{\"findings\":1,\"new\":1,\"disclosed\":0,\"raised\":0,\"lowered\":0,\"unchanged\":1,"
+                        + "\"fixed\":0}",
                 json.get("summary").get("baseline").toString());
     }
 
@@ -160,15 +188,24 @@ class BaselineTest {
             "{\"format\":\"fix-first/1\",\"findings\":[1]}",
             "{\"format\":\"fix-first/1\",\"findings\":[],\"suppressed\":{}}",
             // A CVE that is not a string.
-            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"cves\":[5],"
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"kev\":null,\"priority\":\"high\",\"cves\":[5],"
                     + "\"package\":{\"name\":\"a\",\"version\":\"1\",\"manifest\":\"m\"},"
                     + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
-            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"cves\":[{}],"
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"kev\":null,\"priority\":\"high\",\"cves\":[{}],"
                     + "\"package\":{\"name\":\"a\",\"version\":\"1\",\"manifest\":\"m\"},"
                     + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
             // A package without a manifest.
-            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"cves\":[],"
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"ruleId\":\"r\",\"kev\":null,\"priority\":\"high\",\"cves\":[],"
                     + "\"package\":{\"name\":\"a\",\"version\":\"1\"},"
+                    + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
+            // Without the priority, or the KEV entry, that raised and lowered are measured against.
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"package\":null,\"kev\":null,"
+                    + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"package\":null,\"kev\":null,\"priority\":\"urgent\","
+                    + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"package\":null,\"priority\":\"high\","
+                    + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
+            "{\"format\":\"fix-first/1\",\"findings\":[{\"package\":null,\"kev\":5,\"priority\":\"high\","
                     + "\"fingerprints\":{\"fixFirst/v2\":\"ab\"}}]}",
             // As written before 0.4.0: no fixFirst/v2.
             "{\"format\":\"fix-first/1\",\"findings\":[{\"package\":null,"
@@ -219,10 +256,12 @@ class BaselineTest {
         ByteArrayOutputStream text = new ByteArrayOutputStream();
         ReportFormat.named("text").orElseThrow().write(ranked(f), context, text);
         String shown = text.toString(StandardCharsets.UTF_8);
-        assertTrue(shown.contains("Compared with a baseline of 0 findings: 1 new, 0 disclosed, 0 unchanged"), shown);
+        assertTrue(shown.contains("Compared with a baseline of 0 findings: 1 new, 0 disclosed, 0 raised, 0 lowered,"
+                + " 0 unchanged, 0 fixed"), shown);
 
         JsonNode json = new ObjectMapper().readTree(report(context, f).toFile());
-        assertEquals("{\"findings\":0,\"new\":1,\"disclosed\":0,\"unchanged\":0}",
+        assertEquals("{\"findings\":0,\"new\":1,\"disclosed\":0,\"raised\":0,\"lowered\":0,\"unchanged\":0,"
+                        + "\"fixed\":0}",
                 json.get("summary").get("baseline").toString());
         assertEquals("new", json.get("findings").get(0).get("baseline").asText());
 
@@ -231,6 +270,79 @@ class BaselineTest {
         JsonNode run = new ObjectMapper().readTree(sarif.toByteArray()).get("runs").get(0);
         assertEquals(json.get("summary").get("baseline"), run.get("properties").get("summary").get("baseline"));
         assertEquals(1, run.get("results").size());
+    }
+
+    @Test
+    void aHigherPriorityIsRaisedAndALowerOneIsLowered() throws Exception {
+        Finding f = code("query built from input", 10, false);
+        Baseline baseline = baselineAt(at(f, Severity.MEDIUM, false));
+        assertEquals(Baseline.State.RAISED, state(baseline, at(f, Severity.HIGH, false)));
+        assertEquals(Baseline.State.LOWERED, state(baseline, at(f, Severity.LOW, false)));
+        assertEquals(Baseline.State.UNCHANGED, state(baseline, at(f, Severity.MEDIUM, false)));
+    }
+
+    @Test
+    void enteringKevAtTheSameLevelIsRaisedAndLeavingItIsLowered() throws Exception {
+        Finding f = code("query built from input", 10, false);
+        assertEquals(Baseline.State.RAISED,
+                state(baselineAt(at(f, Severity.CRITICAL, false)), at(f, Severity.CRITICAL, true)));
+        Baseline inKev = baselineAt(at(f, Severity.CRITICAL, true));
+        assertEquals(Baseline.State.LOWERED, state(inKev, at(f, Severity.CRITICAL, false)));
+        assertEquals(Baseline.State.UNCHANGED, state(inKev, at(f, Severity.CRITICAL, true)));
+    }
+
+    @Test
+    void aDependencyIsComparedWithTheBaselineFindingOfTheSameAdvisory() throws Exception {
+        Finding first = dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml");
+        Finding second = dependency("CVE-2030-0002", "org.example:lib", "1.0", "pom.xml");
+        Baseline baseline = baselineAt(at(first, Severity.HIGH, false), at(second, Severity.LOW, false));
+
+        assertEquals(Baseline.State.RAISED, state(baseline, at(first, Severity.CRITICAL, true)));
+        assertEquals(Baseline.State.UNCHANGED, state(baseline, at(second, Severity.LOW, false)));
+        assertEquals(Baseline.State.LOWERED, state(baseline, at(second, Severity.INFO, false)));
+    }
+
+    @Test
+    void aNewAdvisoryIsDisclosedEvenWhenItIsMoreUrgentThanAnythingInTheBaseline() throws Exception {
+        Baseline baseline = baselineAt(at(
+                dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml"), Severity.LOW, false));
+        assertEquals(Baseline.State.DISCLOSED, state(baseline, at(
+                dependency("CVE-2030-0002", "org.example:lib", "1.0", "pom.xml"), Severity.CRITICAL, true)));
+    }
+
+    @Test
+    void aFindingThatIsNoLongerReportedIsFixed() throws Exception {
+        Finding kept = code("query built from input", 10, false);
+        Finding gone = code("another problem", 20, false);
+        Finding dependency = dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml");
+        Finding otherDependency = dependency("CVE-2030-0001", "org.example:other", "1.0", "pom.xml");
+        Baseline baseline = baselineOf(kept, gone, dependency, otherDependency);
+
+        assertEquals(0, fixed(baseline, kept, gone, dependency, otherDependency));
+        assertEquals(2, fixed(baseline, code("query built from input", 40, false), dependency));
+        assertEquals(4, fixed(baseline));
+    }
+
+    @Test
+    void aDependencyFindingThatLostOneOfTwoCvesIsNotFixed() throws Exception {
+        Finding both = new Finding("Trivy", "CVE-2030-0001", Severity.HIGH, 7.5,
+                "Package: org.example:lib\nInstalled Version: 1.0", new Location("pom.xml", 3), Set.of(),
+                Set.of("CVE-2030-0001", "CVE-2030-0002"), false);
+        Baseline baseline = baselineOf(both);
+        assertEquals(0, fixed(baseline, dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml")));
+        assertEquals(1, fixed(baseline, dependency("CVE-2030-0003", "org.example:lib", "1.0", "pom.xml")));
+    }
+
+    @Test
+    void aFindingThatTheScannerSuppressesNowIsHiddenNotFixed() throws Exception {
+        Baseline baseline = baselineOf(code("query built from input", 10, false));
+        assertEquals(0, fixed(baseline, code("query built from input", 10, true)));
+    }
+
+    @Test
+    void aFindingSuppressedInTheBaselineIsNotCountedAsFixed() throws Exception {
+        Path file = report(ReportContext.withoutIntel(true), code("query built from input", 10, true));
+        assertEquals(0, fixed(Baseline.load(file)));
     }
 
     @Test

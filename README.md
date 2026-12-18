@@ -96,7 +96,7 @@ Active development. What works today:
 - [x] Detect the same issue reported by more than one tool ([how](#how-duplicates-are-merged))
 - [x] Label findings with their OWASP Top 10:2025 category ([how](#owasp-top-10-categories))
 - [x] Reports as JSON for scripts and as SARIF for GitHub code scanning ([formats](#output-formats))
-- [ ] Compare with a previous report: what is new, or more urgent, since the last run on main ([#26](https://github.com/ronkatz72/fix-first/issues/26))
+- [x] Compare with a previous report: what is new, or more urgent, since the last run on main ([#26](https://github.com/ronkatz72/fix-first/issues/26))
 - [ ] Group dependency findings by package, to show which upgrade to make first ([#43](https://github.com/ronkatz72/fix-first/issues/43))
 - [ ] Markdown and HTML reports
 - [x] Releases with a signed build attestation, and a [GitHub Action](#github-action)
@@ -260,6 +260,8 @@ Options:
 | `--baseline FILE` | Compare with the JSON report of an earlier run. See [comparing with a baseline](#comparing-with-a-baseline). |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
 | `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above: `critical`, `high`, `medium`, `low` or `info`. The priority is fix-first's, so a HIGH finding that is in KEV counts as critical. Suppressed findings do not count. The report is written first, and the reason goes to standard error, so the report is the same with or without this option. See [failing a build](#failing-a-build). |
+| `--fail-on-new LEVEL` | With `--baseline`: exit with 5 if a `new` finding has a priority of `LEVEL` or above. Without `--baseline` it is a usage error, because nothing could be new. See [failing a build](#failing-a-build). |
+| `--fail-on-raised LEVEL` | With `--baseline`: exit with 5 if a `disclosed` or `raised` finding has a priority of `LEVEL` or above. |
 | `-h`, `--help` | Show help. |
 | `--` | Treat every following argument as a file name. |
 
@@ -360,13 +362,25 @@ explain it never reach code scanning:
 
 The job log shows why, for example `failing: 2 findings at critical (--fail-on critical)`.
 `--fail-on` counts every finding, including ones that were there before the change being
-built. Comparing with a previous report, to fail only on what is new or got more urgent, is
-planned in [#26](https://github.com/ronkatz72/fix-first/issues/26).
+built. To fail only on what the change did, compare with a baseline
+([how](#comparing-with-a-baseline)) and use:
+
+- `--fail-on-new LEVEL`: a `new` finding at `LEVEL` or above fails the build.
+- `--fail-on-raised LEVEL`: a `disclosed` or `raised` finding at `LEVEL` or above fails the
+  build. `lowered` and `fixed` never do.
+
+They combine with each other and with `--fail-on`, for example
+`--baseline baseline.json --fail-on-new high --fail-on-raised high`. Each reason goes to
+standard error on its own line, for example
+`failing: 1 new finding at high or above (--fail-on-new high)`. A suppressed finding never
+counts. The upload step needs `if: ${{ !cancelled() }}` here as well.
 
 ### Comparing with a baseline
 
 `--baseline FILE` compares this run with the JSON report of an earlier one, for example the
 report of the commit a pull request branches from. It is not in a release yet (after 0.4.0).
+Where the baseline comes from is up to you: for example a report that the job on main keeps
+as a build artifact, which the job on the pull request downloads before it runs.
 
 ```bash
 # on main
@@ -376,19 +390,26 @@ java -jar fix-first.jar --baseline baseline.json *.sarif
 ```
 
 The summary gets one line, for example
-`Compared with a baseline of 68 findings: 3 new, 1 disclosed, 64 unchanged`, and each finding
-is marked with its state:
+`Compared with a baseline of 68 findings: 3 new, 1 disclosed, 2 raised, 1 lowered, 61 unchanged, 4 fixed`,
+and each finding is marked with its state (`fixed` ones are only counted, as they are gone):
 
 | State | A dependency | Any other finding |
 |---|---|---|
 | `new` | This package name, version and manifest were not in the baseline. | Its `fixFirst/v2` fingerprint was not in the baseline. |
 | `disclosed` | The package was there, and this advisory (CVE, or rule id without one) is new. | Not used. |
-| `unchanged` | The package and the advisory were there. | The fingerprint was there. |
+| `raised` | The same advisory, and the priority is higher than in the baseline, or the CVE is in CISA KEV now and was not. | The same, for the fingerprint. |
+| `lowered` | The same advisory, and the priority is lower (EPSS fell, the scanner lowered the severity), or the CVE left CISA KEV. | The same, for the fingerprint. |
+| `unchanged` | The package and the advisory were there, at the same priority. | The fingerprint was there, at the same priority. |
+| `fixed` (counted) | No finding of this package and manifest has any advisory that the baseline finding had. | The fingerprint is gone. |
 
-- The ranking does not change, and neither does the exit code.
-- Priority is not compared yet: a finding that entered CISA KEV since the baseline is still
-  `unchanged`. Raised, lowered and fixed findings are planned
-  ([#26](https://github.com/ronkatz72/fix-first/issues/26)).
+- The ranking does not change. The exit code changes only with `--fail-on-new` or
+  `--fail-on-raised`.
+- `raised` is about the priority fix-first computed, so a CVE that entered KEV is `raised`
+  even when the level stays `critical`. When one package finding has several matching
+  findings in the baseline, the most urgent of them is the one compared with.
+- A finding that the scanner suppresses now is hidden, not fixed. A suppressed finding in the
+  baseline is not counted as fixed when it goes away, since it was never ranked.
+- A dependency finding that lost one of its CVEs, but not all, is not `fixed`.
 - Line numbers do not count, so adding lines above a finding does not make it new.
 - Manifest paths are compared as written, apart from `\` and a leading `./` or `/`. A scanner
   that starts reporting paths from another root makes its dependencies look new. So can a
@@ -416,7 +437,7 @@ is marked with its state:
 | 2 | Usage error, for example an unknown option. |
 | 3 | An input file could not be read. |
 | 4 | The report could not be written. |
-| 5 | Report written, and a `--fail-on` condition was met. |
+| 5 | Report written, and a `--fail-on`, `--fail-on-new` or `--fail-on-raised` condition was met. |
 
 1 is not used: Java exits with 1 on an unexpected error, which should not look like a result.
 
@@ -444,7 +465,7 @@ only added, never renamed or removed.
       "epss": {"cve", "score", "percentile"} or null,
       "reasons", "reportedBy",
       "duplicates": [ {"tool", "ruleId", "severity", "score", "message", "location"} ],
-      "baseline": "new", "disclosed" or "unchanged"   (only with --baseline)
+      "baseline": "new", "disclosed", "raised", "lowered" or "unchanged"   (only with --baseline)
   } ],
   "suppressed": [ ... ]   (only with --include-suppressed)
 }
@@ -452,8 +473,10 @@ only added, never renamed or removed.
 
 `package` is set for dependency findings: a CVE or other advisory whose package and version
 fix-first could read from the message. `manifest` is the location's `uri`. With `--baseline`,
-`summary` also has `"baseline": {"findings", "new", "disclosed", "unchanged"}`, where
-`findings` is the number in the baseline. SARIF output carries these counts, not yet a state
+`summary` also has `"baseline": {"findings", "new", "disclosed", "raised", "lowered",
+"unchanged", "fixed"}`, where `findings` is the number in the baseline. A baseline needs the
+`priority` and `kev` of each finding, which every report from this version has; one without
+them stops the run with exit code 3. SARIF output carries these counts, not yet a state
 per result.
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
