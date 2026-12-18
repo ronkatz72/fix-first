@@ -82,7 +82,7 @@ public final class Baseline {
     }
 
     private final int findings;
-    /** By {@code fixFirst/v2}, for every finding of the baseline. */
+    /** By {@code fixFirst/v2}, for the findings that are not dependencies. */
     private final Map<String, Prior> priors = new HashMap<>();
     /** The fingerprints of ranked findings that are not dependencies: what can become fixed. */
     private final Set<String> rankedFingerprints = new HashSet<>();
@@ -266,9 +266,9 @@ public final class Baseline {
         }
         Prior prior = new Prior(priority(finding.path("priority"), file), kev.isObject());
         String fingerprint = finding.path("fingerprints").path(Fingerprint.V2).textValue();
-        priors.merge(fingerprint, prior, Prior::mostUrgent);
         JsonNode pkg = finding.get("package");
         if (pkg.isNull()) {
+            priors.merge(fingerprint, prior, Prior::mostUrgent);
             if (ranked) {
                 rankedFingerprints.add(fingerprint);
             }

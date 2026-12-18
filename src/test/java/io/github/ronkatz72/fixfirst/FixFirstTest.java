@@ -463,6 +463,48 @@ class FixFirstTest {
                 "the report is written before the run fails");
     }
 
+    /** A Trivy scan of one invented package with the given CVEs, all high. */
+    private static String scanOfLibrary(Path dir, String name, String... cves) throws Exception {
+        StringBuilder rules = new StringBuilder();
+        StringBuilder results = new StringBuilder();
+        for (String cve : cves) {
+            String separator = rules.isEmpty() ? "" : ",";
+            rules.append(separator).append("{\"id\":\"").append(cve).append("\",\"properties\":")
+                    .append("{\"security-severity\":\"7.5\",\"tags\":[\"HIGH\"]}}");
+            results.append(separator).append("{\"ruleId\":\"").append(cve).append("\",\"level\":\"error\",")
+                    .append("\"message\":{\"text\":\"Package: org.example:lib\\nInstalled Version: 1.0\\n")
+                    .append("Vulnerability ").append(cve).append("\\nSeverity: HIGH\"},")
+                    .append("\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":\"pom.xml\"},")
+                    .append("\"region\":{\"startLine\":1}}}]}");
+        }
+        String sarif = "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"Trivy\",\"rules\":["
+                + rules + "]}},\"results\":[" + results + "]}]}";
+        return Files.writeString(dir.resolve(name), sarif).toString();
+    }
+
+    @Test
+    void aNewAdvisoryForAPackageThatWasThereIsDisclosedAndFailOnRaisedFailsTheBuild(@TempDir Path dir)
+            throws Exception {
+        String before = scanOfLibrary(dir, "before.sarif", "CVE-2030-0001");
+        String after = scanOfLibrary(dir, "after.sarif", "CVE-2030-0001", "CVE-2030-0002");
+        String baseline = baselineOf(dir, before);
+        out.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline, "--fail-on-new", "info", after),
+                "the package is not new, so --fail-on-new has nothing to fail on");
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains(": 0 new, 1 disclosed,"),
+                out.toString(StandardCharsets.UTF_8));
+        out.reset();
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--baseline", baseline, "--fail-on-raised", "high", after));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .contains("failing: 1 disclosed or raised finding at high or above (--fail-on-raised high)"),
+                err.toString(StandardCharsets.UTF_8));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("Compared with a baseline of"),
+                "the report is written before the run fails");
+    }
+
     @Test
     void failOnNewAndFailOnRaisedPassWhenNothingChanged(@TempDir Path dir) throws Exception {
         String baseline = baselineOf(dir, fixture("trivy.sarif"), fixture("gitleaks.sarif"));
