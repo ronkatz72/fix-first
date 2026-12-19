@@ -138,7 +138,7 @@ The attestation is signed with Sigstore and records the commit and the workflow 
 built the jar. With the jar downloaded, set `FIX_FIRST_JAR` to its path to use the wrapper
 scripts below without building.
 
-From version 0.2.1 the build is reproducible: every file in the jar carries a fixed time set
+The build is reproducible: every file in the jar carries a fixed time set
 in `pom.xml` instead of the build time, so building a release's tag gives the same bytes. You
 can rebuild a release yourself and compare, without trusting GitHub at all:
 
@@ -168,9 +168,7 @@ handled:
 
 CI builds every commit twice and checks that the jars are identical, and the
 [Action check](.github/workflows/action-check.yml) workflow rebuilds the current release from
-its tag every week, on Linux, Windows and macOS, and compares it with SHA256SUMS. Version 0.1.0
-cannot be reproduced byte for byte, and 0.2.0 only on Linux and macOS: on Windows its
-`pom.properties` comes out with CRLF line endings, which 0.2.1 fixes.
+its tag every week, on Linux, Windows and macOS, and compares it with SHA256SUMS.
 
 ### Building and running
 
@@ -334,14 +332,14 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
 | `version` | the action's release | Release to download. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
-| `summary` | `true` | Show the start of the report, its summary and first 20 findings, on the workflow run's page (from 0.3.0). This needs no code scanning, so it also works in private repositories without a code scanning license. Scanner messages go into a code block, so they cannot add links or images to the page. `false` turns it off. |
+| `summary` | `true` | Show the start of the report, its summary and first 20 findings, on the workflow run's page. This needs no code scanning, so it also works in private repositories without a code scanning license. Scanner messages go into a code block, so they cannot add links or images to the page. `false` turns it off. |
 
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
 
 ### Failing a build
 
-By default fix-first only ranks: it exits 0 whatever it finds. With `--fail-on` (from 0.3.0),
+By default fix-first only ranks: it exits 0 whatever it finds. With `--fail-on`,
 the step fails when a finding is at a priority level or above. The upload step then needs
 `if: ${{ !cancelled() }}`, otherwise GitHub skips it after the failure and the alerts that
 explain it never reach code scanning:
@@ -417,9 +415,9 @@ and each finding is marked with its state (`fixed` ones are only counted, as the
 - Make the baseline with `--include-suppressed`. Otherwise a finding that was suppressed then
   and is not now counts as `new`.
 - A baseline that is missing, unreadable, not a JSON report with format `fix-first/1`, or
-  made by fix-first 0.4.0 or earlier stops the run with exit code 3. Those older reports lack
-  the `package` field (and before 0.4.0 the `fixFirst/v2` fingerprint), so make a new
-  baseline from the same commit.
+  made by an older fix-first stops the run with exit code 3. Those reports lack fields that
+  the comparison needs (`package`, the `fixFirst/v2` fingerprint, `priority`, `kev`), so make
+  a new baseline from the same commit.
 
 ## Output formats
 
@@ -486,7 +484,7 @@ the scanner's 0 to 10 score, or null when it gave none; `line` is null when the 
 none. `fingerprints` identifies a finding across runs, keyed by version:
 
 - `fixFirst/v1` includes the line of a code finding, so adding a line above the finding
-  changes it. It was the SARIF report's identity up to 0.3.0.
+  changes it.
 - `fixFirst/v2` does not depend on the line, and is the SARIF report's identity (see
   [stable identity](#sarif)). A dependency gets the same value as in v1. Any
   other finding gets tool, rule and file, plus the scanner's own line-independent identity
@@ -520,9 +518,7 @@ action, instead of uploading each scanner's file:
   CVEs, package, version and manifest file name; otherwise the tool, rule and file, plus the
   scanner's own identity or the message, but not the line (see [JSON](#json)). The same
   vulnerability keeps its fingerprint when another scanner reports it next time, and a code
-  finding keeps its alert, with its history, when lines are added above it. Up to 0.3.0 the
-  SARIF report used `fixFirst/v1`, which includes the line. In the demo repository the move
-  to 0.4.0 kept the existing alerts.
+  finding keeps its alert, with its history, when lines are added above it.
 - **Why, in the message.** The scanner's message is followed by fix-first's verdict, for
   example `fix-first: critical (raised from high). In CISA KEV since 2023-03-10. Reported by
   Trivy, osv-scanner, grype.` The full ranking data is in each result's `properties`, in the
