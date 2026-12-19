@@ -28,7 +28,7 @@ permissions:
 steps:
   # ... your scanners, writing semgrep.sarif, trivy.sarif, gitleaks.sarif ...
 
-  - uses: ronkatz72/fix-first@v0.4.0
+  - uses: ronkatz72/fix-first@v0.5.0
     with:
       sarif: |
         semgrep.sarif
@@ -129,7 +129,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```
-gh attestation verify fix-first-0.4.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+gh attestation verify fix-first-0.5.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
 One line, so it works the same in bash and PowerShell.
@@ -144,13 +144,13 @@ can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
-git checkout v0.4.0
+git checkout v0.5.0
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
 ```powershell
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
-git checkout v0.4.0
+git checkout v0.5.0
 .\mvnw.cmd package -DskipTests
 Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 ```
@@ -302,7 +302,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.4.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.5.0
   with:
     sarif: |
       semgrep.sarif
@@ -376,7 +376,7 @@ counts. The upload step needs `if: ${{ !cancelled() }}` here as well.
 ### Comparing with a baseline
 
 `--baseline FILE` compares this run with the JSON report of an earlier one, for example the
-report of the commit a pull request branches from. It is not in a release yet (after 0.4.0).
+report of the commit a pull request branches from. It needs 0.5.0 or later.
 Where the baseline comes from is up to you: for example a report that the job on main keeps
 as a build artifact, which the job on the pull request downloads before it runs.
 
@@ -447,7 +447,7 @@ only added, never renamed or removed.
 ```text
 {
   "format": "fix-first/1",
-  "fixFirstVersion": "0.4.0" or null,
+  "fixFirstVersion": "0.5.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
@@ -478,7 +478,7 @@ them stops the run with exit code 3. SARIF output carries these counts, not yet 
 per result.
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
-version; the text report says it too, as "Ranked by fix-first 0.4.0" in its summary.
+version; the text report says it too, as "Ranked by fix-first 0.5.0" in its summary.
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:
