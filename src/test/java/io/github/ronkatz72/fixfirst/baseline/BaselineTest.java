@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -331,6 +332,25 @@ class BaselineTest {
         Baseline baseline = baselineOf(both);
         assertEquals(0, fixed(baseline, dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml")));
         assertEquals(1, fixed(baseline, dependency("CVE-2030-0003", "org.example:lib", "1.0", "pom.xml")));
+    }
+
+    @Test
+    void aScannerThatReportsNothingAtAllIsSilentButOneWithFewerFindingsIsNot() throws Exception {
+        Finding sql = code("query built from input", 10, false);
+        Finding other = code("another problem", 20, false);
+        Finding lib = dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml");
+        Baseline baseline = baselineOf(sql, other, lib);
+
+        assertEquals(Map.of(), baseline.silentScanners(ranked(sql, other, lib)));
+        assertEquals(Map.of(), baseline.silentScanners(ranked(sql, lib)));
+        assertEquals(Map.of("Trivy", 1), baseline.silentScanners(ranked(sql, other)));
+        assertEquals(Map.of("Semgrep OSS", 2, "Trivy", 1), baseline.silentScanners(List.of()));
+    }
+
+    @Test
+    void aScannerWhoseOnlyFindingsAreSuppressedNowIsNotSilent() throws Exception {
+        Finding sql = code("query built from input", 10, false);
+        assertEquals(Map.of(), baselineOf(sql).silentScanners(ranked(code("query built from input", 10, true))));
     }
 
     @Test

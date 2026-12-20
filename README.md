@@ -387,6 +387,61 @@ java -jar fix-first.jar --include-suppressed --format json --output baseline.jso
 java -jar fix-first.jar --baseline baseline.json *.sarif
 ```
 
+### In GitHub Actions
+
+The workflow of the [demo repository](https://github.com/ronkatz72/fix-first-vulnerable-demo/blob/main/.github/workflows/scan.yml)
+does this with the Action. Main writes the baseline as JSON and keeps it as an artifact:
+
+```yaml
+- name: Write the baseline
+  if: github.ref == 'refs/heads/main'
+  uses: ronkatz72/fix-first@<commit SHA> # v0.5.1
+  with:
+    format: json
+    output: ${{ runner.temp }}/fix-first-baseline.json
+    args: --include-suppressed
+    summary: "false"
+    sarif: scanner.sarif
+- uses: actions/upload-artifact@<commit SHA>
+  if: github.ref == 'refs/heads/main'
+  with:
+    name: fix-first-baseline
+    path: ${{ runner.temp }}/fix-first-baseline.json
+```
+
+A pull request downloads the latest one from main (the job needs `actions: read`) and runs
+the Action with `--baseline` and a failure option:
+
+```yaml
+- name: Get the baseline from main
+  id: baseline
+  if: github.event_name == 'pull_request'
+  env:
+    GH_TOKEN: ${{ github.token }}
+  run: |
+    run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow scan.yml --branch main \
+      --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+    if [[ -n "$run_id" ]] && gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+        --name fix-first-baseline --dir "$RUNNER_TEMP/baseline"; then
+      echo "args=--baseline $RUNNER_TEMP/baseline/fix-first-baseline.json --fail-on-new high" >> "$GITHUB_OUTPUT"
+    else
+      echo "args=" >> "$GITHUB_OUTPUT"   # no baseline yet: ranked, not compared
+    fi
+- uses: ronkatz72/fix-first@<commit SHA> # v0.5.1
+  with:
+    args: ${{ steps.baseline.outputs.args }}
+    sarif: scanner.sarif
+- uses: github/codeql-action/upload-sarif@<commit SHA>
+  if: ${{ !cancelled() }}
+  with:
+    sarif_file: fix-first.sarif
+```
+
+The report is written before the step fails, and `if: ${{ !cancelled() }}` lets the upload
+run after it, so the alerts that explain the failure reach code scanning. The latest run of
+main is not always the commit a pull request branched from: a finding that main fixed in
+between shows as `new` on a pull request that still has it.
+
 The summary gets one line, for example
 `Compared with a baseline of 68 findings: 3 new, 1 disclosed, 2 raised, 1 lowered, 61 unchanged, 4 fixed`,
 and each finding is marked with its state (`fixed` ones are only counted, as they are gone):
@@ -408,6 +463,11 @@ and each finding is marked with its state (`fixed` ones are only counted, as the
 - A finding that the scanner suppresses now is hidden, not fixed. A suppressed finding in the
   baseline is not counted as fixed when it goes away, since it was never ranked.
 - A dependency finding that lost one of its CVEs, but not all, is not `fixed`.
+- A scanner that reports nothing at all counts all its findings as `fixed`, and no gate
+  fails on that: its file may be missing, empty or unreadable, and the report looks the same
+  as when everything was fixed. fix-first warns on standard error when a scanner of the
+  baseline has no finding in this run: `the baseline has 63 findings from Trivy and this run
+  has none`. The exit code is not affected.
 - Line numbers do not count, so adding lines above a finding does not make it new.
 - Manifest paths are compared as written, apart from `\` and a leading `./` or `/`. A scanner
   that starts reporting paths from another root makes its dependencies look new. So can a
