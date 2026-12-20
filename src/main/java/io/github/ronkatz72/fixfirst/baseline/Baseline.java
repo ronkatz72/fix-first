@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * The JSON report of an earlier run, reduced to what is needed to say which findings of this
@@ -86,6 +87,8 @@ public final class Baseline {
     private final Map<String, Prior> priors = new HashMap<>();
     /** The fingerprints of ranked findings that are not dependencies: what can become fixed. */
     private final Set<String> rankedFingerprints = new HashSet<>();
+    /** How many ranked findings each scanner reported in the baseline. */
+    private final Map<String, Integer> scanners = new TreeMap<>();
     /** The ranked dependency findings, for the same reason. */
     private final List<Known> rankedDependencies = new ArrayList<>();
     /** By artifact and version, which every match of {@link PackageRef#sameAs} shares. */
@@ -160,6 +163,22 @@ public final class Baseline {
         }
         ranked.forEach(r -> counts.merge(stateOf(r, v2.get(r.finding())), 1, Integer::sum));
         return counts;
+    }
+
+    /**
+     * The scanners that reported ranked findings in the baseline and report nothing at all in
+     * this run, with how many they reported. A scanner that did not run, or whose file was
+     * empty or unreadable, looks exactly like one that found everything fixed, so the caller
+     * warns: the findings would otherwise be counted as fixed and no build would fail.
+     *
+     * @param all this run's findings, suppressed ones too
+     */
+    public Map<String, Integer> silentScanners(List<RankedFinding> all) {
+        Set<String> now = new HashSet<>();
+        all.forEach(r -> now.addAll(r.tools()));
+        Map<String, Integer> silent = new TreeMap<>(scanners);
+        silent.keySet().removeAll(now);
+        return silent;
     }
 
     /**
@@ -265,6 +284,18 @@ public final class Baseline {
             throw new BaselineLoadException(file + " has a finding without a valid \"kev\"");
         }
         Prior prior = new Prior(priority(finding.path("priority"), file), kev.isObject());
+        if (ranked) {
+            JsonNode reportedBy = finding.path("reportedBy");
+            if (reportedBy.isArray()) {
+                reportedBy.forEach(t -> {
+                    if (t.isTextual()) {
+                        scanners.merge(t.textValue(), 1, Integer::sum);
+                    }
+                });
+            } else if (finding.path("tool").isTextual()) {
+                scanners.merge(finding.path("tool").textValue(), 1, Integer::sum);
+            }
+        }
         String fingerprint = finding.path("fingerprints").path(Fingerprint.V2).textValue();
         JsonNode pkg = finding.get("package");
         if (pkg.isNull()) {

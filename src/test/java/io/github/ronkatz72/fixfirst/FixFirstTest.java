@@ -506,6 +506,18 @@ class FixFirstTest {
     }
 
     @Test
+    void aScannerThatReportsNothingAnymoreIsWarnedAboutAndTheRunStillPasses(@TempDir Path dir) throws Exception {
+        String baseline = baselineOf(dir, fixture("trivy.sarif"), fixture("gitleaks.sarif"));
+        out.reset();
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline, "--fail-on-new", "info", fixture("trivy.sarif")));
+        String warnings = err.toString(StandardCharsets.UTF_8);
+        assertTrue(warnings.contains("warning: the baseline has ") && warnings.contains(" and this run has none;"),
+                warnings);
+    }
+
+    @Test
     void failOnNewAndFailOnRaisedPassWhenNothingChanged(@TempDir Path dir) throws Exception {
         String baseline = baselineOf(dir, fixture("trivy.sarif"), fixture("gitleaks.sarif"));
 

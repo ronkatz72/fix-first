@@ -359,6 +359,11 @@ public final class FixFirst {
     /** The exit code once the report is written, for every failure option that was given. */
     static int failures(List<RankedFinding> ranked, Severity failOn, Baseline baseline, Severity failOnNew,
                         Severity failOnRaised, PrintStream err) {
+        if (baseline != null) {
+            baseline.silentScanners(ranked).forEach((tool, count) -> warning(err, "the baseline has " + count
+                    + (count == 1 ? " finding" : " findings") + " from " + tool + " and this run has none; if "
+                    + "that scanner did not run, or its report was empty or unreadable, they count as fixed"));
+        }
         int all = failOn(ranked, failOn, err);
         int changed = failOnChanges(ranked, baseline, failOnNew, failOnRaised, err);
         return all == EXIT_OK && changed == EXIT_OK ? EXIT_OK : EXIT_FAIL_ON;
