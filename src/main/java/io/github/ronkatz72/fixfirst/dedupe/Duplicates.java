@@ -2,6 +2,7 @@ package io.github.ronkatz72.fixfirst.dedupe;
 
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Location;
+import io.github.ronkatz72.fixfirst.model.ManifestPath;
 import io.github.ronkatz72.fixfirst.model.Secrets;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
@@ -148,28 +149,16 @@ public final class Duplicates {
 
     /** Equal, or one ends with the other at a '/' boundary. Backslashes count as '/'. */
     static boolean samePath(String a, String b) {
-        String x = normalize(a);
-        String y = normalize(b);
+        String x = ManifestPath.normalize(a);
+        String y = ManifestPath.normalize(b);
         if (x.isEmpty() || y.isEmpty()) {
             return false;
         }
         return x.equals(y) || x.endsWith("/" + y) || y.endsWith("/" + x);
     }
 
-    /**
-     * Forward slashes, without leading "./" or "/": Grype writes paths in the scanned directory
-     * as "/pom.xml", which must match "pom.xml" and "/home/runner/work/app/pom.xml" alike.
-     */
-    private static String normalize(String uri) {
-        String p = uri.replace('\\', '/');
-        while (p.startsWith("./") || p.startsWith("/")) {
-            p = p.substring(p.startsWith("/") ? 1 : 2);
-        }
-        return p;
-    }
-
     private static String fileName(String uri) {
-        String p = normalize(uri);
+        String p = ManifestPath.normalize(uri);
         return p.substring(p.lastIndexOf('/') + 1);
     }
 

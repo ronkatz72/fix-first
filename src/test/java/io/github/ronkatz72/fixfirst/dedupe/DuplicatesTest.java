@@ -246,11 +246,24 @@ class DuplicatesTest {
             "/pom.xml,                        /builds/app/pom.xml,       true",
             "/pom.xml,                        pom.xml,                   true",
             "mypom.xml,                       pom.xml,                   false",
-            "'',                              pom.xml,                   false"
+            "'',                              pom.xml,                   false",
+            "file:///builds/app/pom.xml,      pom.xml,                   true",
+            "file:///builds/app/pom.xml,      /home/runner/app/pom.xml,  false",
+            "file:///builds/app/pom.xml,      app/pom.xml,               true"
     })
     void matchesPathsReportedFromDifferentRoots(String a, String b, boolean same) {
         assertEquals(same, Duplicates.samePath(a, b));
         assertEquals(same, Duplicates.samePath(b, a));
+    }
+
+    @Test
+    void mergesTheSameVulnerabilityOfOsvScannerAndTrivyWhateverTheyCallThePomFile() {
+        List<RankedFinding> merged = merge(
+                trivy("org.example:lib", "1.0", "pom.xml", 0, 8.0),
+                osv("org.example:lib", "1.0", "file:///builds/example/pom.xml", 8.0));
+
+        assertEquals(1, merged.size());
+        assertEquals(2, merged.get(0).tools().size());
     }
 
     @Test

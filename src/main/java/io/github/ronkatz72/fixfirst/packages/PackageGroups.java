@@ -2,6 +2,7 @@ package io.github.ronkatz72.fixfirst.packages;
 
 import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.ManifestPath;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
@@ -155,18 +156,6 @@ public final class PackageGroups {
         return result;
     }
 
-    /** The path as a person would write it: no file:// prefix, forward slashes, no leading ./ or /. */
-    private static String manifest(String uri) {
-        String p = uri.replace('\\', '/');
-        if (p.startsWith("file://")) {
-            p = p.substring("file://".length());
-        }
-        while (p.startsWith("./") || p.startsWith("/")) {
-            p = p.substring(p.startsWith("/") ? 1 : 2);
-        }
-        return p;
-    }
-
     private static String key(String ecosystem, String name, String version) {
         return (ecosystem == null ? "?" : ecosystem) + "\u0000" + name + "\u0000" + version;
     }
@@ -195,7 +184,7 @@ public final class PackageGroups {
             if (r.epss() != null && (epss == null || r.epss() > epss)) {
                 epss = r.epss();
             }
-            manifests.add(manifest(f.location().uri()));
+            manifests.add(ManifestPath.normalize(f.location().uri()));
             scanners.addAll(r.tools());
         }
         // The name with a Maven group, when scanners differ on it.

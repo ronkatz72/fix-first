@@ -95,6 +95,22 @@ class BaselineTest {
     }
 
     @Test
+    void aFileUriAndAPlainPathNameTheSameManifest() throws Exception {
+        Baseline baseline = baselineOf(dependency("CVE-2030-0001", "org.example:lib", "1.0", "file:///pom.xml"));
+        Finding now = dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml");
+
+        assertEquals(Baseline.State.UNCHANGED, state(baseline, now));
+    }
+
+    @Test
+    void aManifestInADirectoryIsNotTheOneInTheRootEvenWithAFileUri() throws Exception {
+        Baseline baseline = baselineOf(dependency("CVE-2030-0001", "org.example:lib", "1.0", "file:///pom.xml"));
+        Finding now = dependency("CVE-2030-0001", "org.example:lib", "1.0", "file:///module/pom.xml");
+
+        assertEquals(Baseline.State.NEW, state(baseline, now));
+    }
+
+    @Test
     void aNewCveForAPackageThatWasThereIsDisclosedRatherThanNew() throws Exception {
         Baseline baseline = baselineOf(dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml"));
         assertEquals(Baseline.State.DISCLOSED,
