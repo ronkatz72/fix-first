@@ -110,9 +110,10 @@ public final class FixFirst {
             Other options:
               --include-suppressed   Also list findings the scanner marked as
                                      suppressed (ignore comments, baselines).
-              --by-package           Add a section to the text report that groups
+              --by-package[=N]       Add a section to the text report that groups
                                      dependency findings by package, most urgent
-                                     first. The JSON report always has it.
+                                     first. With =N, list only the first N packages.
+                                     The JSON report always has all of them.
               -h, --help             Show this help and exit.
               --                     Treat every following argument as a file,
                                      even if it starts with '-'.
@@ -141,7 +142,7 @@ public final class FixFirst {
         boolean optionsEnded = false;
         boolean help = false;
         boolean includeSuppressed = false;
-        boolean byPackage = false;
+        int byPackage = 0;
         boolean keepPrevious = false;
         String usageError = null;
         for (int i = 0; i < args.length; i++) {
@@ -154,8 +155,25 @@ public final class FixFirst {
                 help = true;
             } else if ("--include-suppressed".equals(arg)) {
                 includeSuppressed = true;
-            } else if ("--by-package".equals(arg)) {
-                byPackage = true;
+            } else if ("--by-package".equals(arg) || arg.startsWith("--by-package=")) {
+                if (byPackage != 0) {
+                    usageError = usageError != null ? usageError : "--by-package given more than once";
+                } else if (arg.length() == "--by-package".length()) {
+                    byPackage = ReportContext.ALL_PACKAGES;
+                } else {
+                    // The value only with "=": "--by-package 10" would read 10 as a file.
+                    String value = arg.substring("--by-package=".length());
+                    try {
+                        byPackage = Integer.parseInt(value);
+                    } catch (NumberFormatException e) {
+                        byPackage = 0;
+                    }
+                    if (byPackage < 1) {
+                        byPackage = 0;
+                        usageError = usageError != null ? usageError
+                                : "--by-package=N needs a whole number of at least 1, was: " + value;
+                    }
+                }
             } else if ("--keep-previous".equals(arg)) {
                 keepPrevious = true;
             } else {
