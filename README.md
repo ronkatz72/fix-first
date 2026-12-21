@@ -590,7 +590,9 @@ By package (2 packages, 13 findings):
 In JSON each group has `ecosystem` (null when not known), `name`, `version`, `priority`,
 `findings`, `vulnerabilities`, `byPriority`, `knownExploited`, `maxEpss` (null when no finding
 has a score, never 0), `manifests`, `scanners` and `fingerprints`, the `fixFirst/v2` fingerprints
-of its findings, to look them up in `findings`. `packages.schema` is the version of this section
+of its findings, to look them up in `findings`. `manifests` are for reading: the paths are
+cleaned (forward slashes, no `file://`, no leading `./` or `/`), so they can differ from
+`location.uri` and `package.manifest` of the findings, which stay as the scanner wrote them. `packages.schema` is the version of this section
 and is 1.
 
 The counts are as exact as the data. `vulnerabilities` counts CVE ids, or the rule id of a
