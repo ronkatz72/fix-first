@@ -28,7 +28,7 @@ permissions:
 steps:
   # ... your scanners, writing semgrep.sarif, trivy.sarif, gitleaks.sarif ...
 
-  - uses: ronkatz72/fix-first@v0.5.1
+  - uses: ronkatz72/fix-first@v0.6.0
     with:
       sarif: |
         semgrep.sarif
@@ -129,7 +129,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```
-gh attestation verify fix-first-0.5.1.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+gh attestation verify fix-first-0.6.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
 One line, so it works the same in bash and PowerShell.
@@ -144,13 +144,13 @@ can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
-git checkout v0.5.1
+git checkout v0.6.0
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
 ```powershell
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
-git checkout v0.5.1
+git checkout v0.6.0
 .\mvnw.cmd package -DskipTests
 Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 ```
@@ -303,7 +303,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.5.1
+- uses: ronkatz72/fix-first@<commit SHA> # v0.6.0
   with:
     sarif: |
       semgrep.sarif
@@ -396,7 +396,7 @@ does this with the Action. Main writes the baseline as JSON and keeps it as an a
 ```yaml
 - name: Write the baseline
   if: github.ref == 'refs/heads/main'
-  uses: ronkatz72/fix-first@<commit SHA> # v0.5.1
+  uses: ronkatz72/fix-first@<commit SHA> # v0.6.0
   with:
     format: json
     output: ${{ runner.temp }}/fix-first-baseline.json
@@ -428,7 +428,7 @@ the Action with `--baseline` and a failure option:
     else
       echo "args=" >> "$GITHUB_OUTPUT"   # no baseline yet: ranked, not compared
     fi
-- uses: ronkatz72/fix-first@<commit SHA> # v0.5.1
+- uses: ronkatz72/fix-first@<commit SHA> # v0.6.0
   with:
     args: ${{ steps.baseline.outputs.args }}
     sarif: scanner.sarif
@@ -508,7 +508,7 @@ only added, never renamed or removed.
 ```text
 {
   "format": "fix-first/1",
-  "fixFirstVersion": "0.5.1" or null,
+  "fixFirstVersion": "0.6.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
@@ -540,7 +540,7 @@ them stops the run with exit code 3. SARIF output carries these counts, not yet 
 per result.
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
-version; the text report says it too, as "Ranked by fix-first 0.5.1" in its summary.
+version; the text report says it too, as "Ranked by fix-first 0.6.0" in its summary.
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:
@@ -567,6 +567,7 @@ A dependency is usually fixed by upgrading a package, not by fixing one CVE at a
 JSON report has a `packages` section that groups the dependency findings by package, and the
 text report has the same with `--by-package`, or `--by-package=10` for the first ten. It does
 not change the order of the findings, their priority or their fingerprints.
+The `packages` section and `--by-package` need 0.6.0 or later.
 
 A group is an ecosystem, a package name and an installed version. The same package in several
 manifests is one group that lists all of them. Packages that differ in version, or in Maven
