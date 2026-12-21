@@ -197,6 +197,20 @@ class PackageGroupsTest {
     }
 
     @Test
+    void namesAMergedPackageByTheReportWithAMavenGroupWhicheverScannerIsShown() {
+        Finding shown = grype("lib", "1.0", "CVE-2024-0001", Severity.HIGH).finding();
+        Finding other = trivy("org.example:lib", "1.0", "CVE-2024-0001", Severity.HIGH, "pom.xml").finding();
+        RankedFinding merged = new RankedFinding(shown, Severity.HIGH, null, null, null, null, List.of(), List.of(other));
+
+        List<PackageGroups.Group> groups = PackageGroups.of(List.of(merged,
+                trivy("org.example:lib", "1.0", "CVE-2024-0002", Severity.HIGH, "pom.xml")));
+
+        assertEquals(1, groups.size());
+        assertEquals("org.example:lib", groups.get(0).name());
+        assertEquals("maven", groups.get(0).ecosystem());
+    }
+
+    @Test
     void leavesCodeFindingsOut() {
         Finding code = new Finding("Semgrep OSS", "sqli", Severity.HIGH, null, "SQL injection",
                 new Location("src/Login.java", 42), Set.of("CWE-89"), Set.of(), false);

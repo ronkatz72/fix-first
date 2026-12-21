@@ -89,9 +89,29 @@ public final class PackageGroups {
         }
         List<Entry> entries = new ArrayList<>();
         for (RankedFinding r : active) {
-            Optional<PackageRef> pkg = PackageRef.of(r.finding());
-            if (pkg.isPresent()) {
-                entries.add(new Entry(r, pkg.get(), Ecosystem.of(r.finding()).orElse(null)));
+            // The finding that is shown is one of the reports of a merged finding. The package it
+            // names may be the shorter one (Grype has no Maven group), so every report is read and
+            // the name with a group wins: the same package should not be called differently
+            // depending on which scanner happened to be shown.
+            PackageRef pkg = null;
+            String ecosystem = null;
+            List<Finding> reports = new ArrayList<>();
+            reports.add(r.finding());
+            reports.addAll(r.duplicates());
+            for (Finding f : reports) {
+                Optional<PackageRef> ref = PackageRef.of(f);
+                if (ref.isEmpty()) {
+                    continue;
+                }
+                if (pkg == null || (!pkg.name().contains(":") && ref.get().name().contains(":"))) {
+                    pkg = ref.get();
+                }
+                if (ecosystem == null) {
+                    ecosystem = Ecosystem.of(f).orElse(null);
+                }
+            }
+            if (pkg != null) {
+                entries.add(new Entry(r, pkg, ecosystem));
             }
         }
 
