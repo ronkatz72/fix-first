@@ -110,6 +110,9 @@ public final class FixFirst {
             Other options:
               --include-suppressed   Also list findings the scanner marked as
                                      suppressed (ignore comments, baselines).
+              --by-package           Add a section to the text report that groups
+                                     dependency findings by package, most urgent
+                                     first. The JSON report always has it.
               -h, --help             Show this help and exit.
               --                     Treat every following argument as a file,
                                      even if it starts with '-'.
@@ -138,6 +141,7 @@ public final class FixFirst {
         boolean optionsEnded = false;
         boolean help = false;
         boolean includeSuppressed = false;
+        boolean byPackage = false;
         boolean keepPrevious = false;
         String usageError = null;
         for (int i = 0; i < args.length; i++) {
@@ -150,6 +154,8 @@ public final class FixFirst {
                 help = true;
             } else if ("--include-suppressed".equals(arg)) {
                 includeSuppressed = true;
+            } else if ("--by-package".equals(arg)) {
+                byPackage = true;
             } else if ("--keep-previous".equals(arg)) {
                 keepPrevious = true;
             } else {
@@ -299,7 +305,7 @@ public final class FixFirst {
         }
 
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
-        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline);
+        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage);
         if (!values.containsKey("--output")) {
             try {
                 format.write(ranked, context, out);

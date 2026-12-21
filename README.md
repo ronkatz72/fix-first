@@ -257,6 +257,7 @@ Options:
 | `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. This happens only once the new report has been written; if it then cannot be moved into place, the previous one is moved back, and standard error says where it is. |
 | `--baseline FILE` | Compare with the JSON report of an earlier run. See [comparing with a baseline](#comparing-with-a-baseline). |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
+| `--by-package` | Add a "By package" section to the text report, before the findings, that groups dependency findings by package. See [grouping by package](#grouping-by-package). The JSON report always has this. |
 | `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above: `critical`, `high`, `medium`, `low` or `info`. The priority is fix-first's, so a HIGH finding that is in KEV counts as critical. Suppressed findings do not count. The report is written first, and the reason goes to standard error, so the report is the same with or without this option. See [failing a build](#failing-a-build). |
 | `--fail-on-new LEVEL` | With `--baseline`: exit with 5 if a `new` finding has a priority of `LEVEL` or above. Without `--baseline` it is a usage error, because nothing could be new. See [failing a build](#failing-a-build). |
 | `--fail-on-raised LEVEL` | With `--baseline`: exit with 5 if a `disclosed` or `raised` finding has a priority of `LEVEL` or above. |
@@ -525,6 +526,7 @@ only added, never renamed or removed.
       "duplicates": [ {"tool", "ruleId", "severity", "score", "message", "location"} ],
       "baseline": "new", "disclosed", "raised", "lowered" or "unchanged"   (only with --baseline)
   } ],
+  "packages": {"schema": 1, "groups": [ ... ]},   (see "Grouping by package")
   "suppressed": [ ... ]   (only with --include-suppressed)
 }
 ```
@@ -558,6 +560,43 @@ For example, the known-exploited dependency findings with their KEV due dates:
 ```bash
 jq -r '.findings[] | select(.kev) | "\(.kev.dueDate)  \(.cves[0])  \(.location.uri)"' report.json
 ```
+
+### Grouping by package
+
+A dependency is usually fixed by upgrading a package, not by fixing one CVE at a time, so the
+JSON report has a `packages` section that groups the dependency findings by package, and the
+text report has the same with `--by-package`. It does not change the order of the findings,
+their priority or their fingerprints.
+
+A group is an ecosystem, a package name and an installed version. The same package in several
+manifests is one group that lists all of them. Packages that differ in version, or in Maven
+group, stay separate. The ecosystem comes from what the scanner says (Grype and Checkmarx One
+name it) and otherwise from the manifest, so `pom.xml` is Maven and `package-lock.json` is npm.
+When neither tells, the package is only grouped with one of exactly the same name. Grype names
+a Java package by its artifact id alone, so its finding joins the Maven group with the same
+artifact and version, but only when there is exactly one; otherwise it stays a group of its own
+instead of guessing. Code findings are not grouped.
+
+The groups are ordered by the highest priority of their findings, then by how many known
+exploited (KEV) CVEs they have, then by how many findings, then by name, so the output is stable.
+There is no score of a package of its own.
+
+```
+By package (2 packages, 13 findings):
+  CRITICAL  com.thoughtworks.xstream:xstream 1.4.5 (maven): 12 findings, 11 vulnerabilities, 2 known exploited, EPSS up to 0.972, pom.xml
+  HIGH      org.example:lib 1.0 (maven): 1 finding, 1 vulnerability, pom.xml
+```
+
+In JSON each group has `ecosystem` (null when not known), `name`, `version`, `priority`,
+`findings`, `vulnerabilities`, `byPriority`, `knownExploited`, `maxEpss` (null when no finding
+has a score, never 0), `manifests`, `scanners` and `fingerprints`, the `fixFirst/v2` fingerprints
+of its findings, to look them up in `findings`. `packages.schema` is the version of this section
+and is 1.
+
+The counts are as exact as the data. `vulnerabilities` counts CVE ids, or the rule id of a
+finding with none, so a vulnerability that one scanner reports as a CVE and another as a GHSA id
+counts twice. `knownExploited` counts the CVEs that made a finding's priority rise, not every CVE
+of the finding. Fixed versions are not in this section yet.
 
 ### SARIF
 

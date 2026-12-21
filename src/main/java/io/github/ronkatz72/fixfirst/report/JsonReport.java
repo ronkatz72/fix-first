@@ -13,6 +13,7 @@ import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
+import io.github.ronkatz72.fixfirst.packages.PackageGroups;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
 import java.io.IOException;
@@ -89,6 +90,7 @@ public final class JsonReport implements ReportFormat {
             putState(node, baseline, r, v2);
             findings.add(node);
         }
+        root.set("packages", packages(active, v2));
         if (context.includeSuppressed()) {
             ArrayNode list = root.putArray("suppressed");
             for (RankedFinding r : suppressed) {
@@ -215,6 +217,42 @@ public final class JsonReport implements ReportFormat {
             putScore(dup, "score", d.securitySeverity());
             dup.put("message", d.message());
             dup.set("location", location(d));
+        }
+        return node;
+    }
+
+    /** Version of the {@code packages} section, which changes independently of the report. */
+    static final int PACKAGES_SCHEMA = 1;
+
+    /**
+     * Dependency findings grouped by package, most urgent first. A group points to its findings
+     * by their {@code fixFirst/v2} fingerprint, and does not replace them.
+     */
+    private static ObjectNode packages(List<RankedFinding> active, Map<Finding, String> v2) {
+        ObjectNode node = NODES.objectNode();
+        node.put("schema", PACKAGES_SCHEMA);
+        ArrayNode groups = node.putArray("groups");
+        for (PackageGroups.Group g : PackageGroups.of(active)) {
+            ObjectNode group = groups.addObject();
+            group.put("ecosystem", g.ecosystem());
+            group.put("name", g.name());
+            group.put("version", g.version());
+            group.put("priority", name(g.priority()));
+            group.put("findings", g.findings().size());
+            group.put("vulnerabilities", g.vulnerabilities());
+            ObjectNode byPriority = group.putObject("byPriority");
+            g.byPriority().forEach((s, n) -> byPriority.put(name(s), n));
+            group.put("knownExploited", g.knownExploited());
+            // Missing stays missing: a package whose findings have no EPSS score is not 0.
+            if (g.maxEpss().isPresent()) {
+                group.put("maxEpss", g.maxEpss().getAsDouble());
+            } else {
+                group.putNull("maxEpss");
+            }
+            group.set("manifests", strings(g.manifests()));
+            group.set("scanners", strings(g.scanners()));
+            ArrayNode fingerprints = group.putArray("fingerprints");
+            g.findings().forEach(r -> fingerprints.add(v2.get(r.finding())));
         }
         return node;
     }

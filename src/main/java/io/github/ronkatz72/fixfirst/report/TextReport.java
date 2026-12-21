@@ -6,6 +6,7 @@ import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
+import io.github.ronkatz72.fixfirst.packages.PackageGroups;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
@@ -45,7 +46,7 @@ public final class TextReport implements ReportFormat {
     public void write(List<RankedFinding> ranked, ReportContext context, OutputStream out) {
         PrintStream ps = out instanceof PrintStream p ? p : new PrintStream(out, false, StandardCharsets.UTF_8);
         print(ranked, ps, context.includeSuppressed(), context.intelSummary(), FixFirstVersion.get(),
-                context.baseline());
+                context.baseline(), context.byPackage());
         ps.flush();
     }
 
@@ -76,11 +77,11 @@ public final class TextReport implements ReportFormat {
     /** @param version fix-first's version for the summary, or empty when unknown (a dev build) */
     static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
                       String intelSummary, String version) {
-        print(ranked, out, includeSuppressed, intelSummary, version, null);
+        print(ranked, out, includeSuppressed, intelSummary, version, null, false);
     }
 
     private static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
-                              String intelSummary, String version, Baseline baseline) {
+                              String intelSummary, String version, Baseline baseline, boolean byPackage) {
         List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
         List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
 
@@ -135,6 +136,10 @@ public final class TextReport implements ReportFormat {
         }
         out.println();
 
+        if (byPackage) {
+            printPackages(out, active);
+        }
+
         int rank = 1;
         for (RankedFinding r : active) {
             printFinding(out, String.format(Locale.ROOT, "%3d.", rank++), r, state(baseline, r, v2));
@@ -146,6 +151,48 @@ public final class TextReport implements ReportFormat {
                 printFinding(out, "   -", r, state(baseline, r, v2));
             }
         }
+    }
+
+    /**
+     * The dependency findings grouped by package, most urgent first, for example:
+     * <pre>
+     * By package (2 packages, 13 findings):
+     *   CRITICAL  com.thoughtworks.xstream:xstream 1.4.5 (maven): 12 findings, 11 vulnerabilities, 2 known exploited, EPSS up to 0.97, pom.xml
+     *   HIGH      org.example:lib 1.0 (maven): 1 finding, 1 vulnerability, pom.xml
+     * </pre>
+     * A line starts with a priority and never with a rank such as "1. CRITICAL": the action
+     * counts the findings of the report by lines like that. Names come from the scanners, so
+     * they are cleaned like every other text of a scanner.
+     */
+    private static void printPackages(PrintStream out, List<RankedFinding> active) {
+        List<PackageGroups.Group> groups = PackageGroups.of(active);
+        if (groups.isEmpty()) {
+            return;
+        }
+        int findings = groups.stream().mapToInt(g -> g.findings().size()).sum();
+        out.printf("By package (%d %s, %d %s):%n", groups.size(), groups.size() == 1 ? "package" : "packages",
+                findings, findings == 1 ? "finding" : "findings");
+        for (PackageGroups.Group g : groups) {
+            List<String> facts = new ArrayList<>();
+            facts.add(count(g.findings().size(), "finding", "findings"));
+            facts.add(count(g.vulnerabilities(), "vulnerability", "vulnerabilities"));
+            if (g.knownExploited() > 0) {
+                facts.add(g.knownExploited() + " known exploited");
+            }
+            if (g.maxEpss().isPresent()) {
+                facts.add("EPSS up to " + epssScore(g.maxEpss().getAsDouble()));
+            }
+            List<String> manifests = g.manifests().stream().map(TextReport::clean).toList();
+            facts.add(manifests.size() <= 3 ? String.join(", ", manifests)
+                    : String.join(", ", manifests.subList(0, 3)) + " and " + (manifests.size() - 3) + " more");
+            out.printf("  %-8s  %s %s%s: %s%n", g.priority(), clean(g.name()), clean(g.version()),
+                    g.ecosystem() == null ? "" : " (" + g.ecosystem() + ")", String.join(", ", facts));
+        }
+        out.println();
+    }
+
+    private static String count(int n, String one, String many) {
+        return n + " " + (n == 1 ? one : many);
     }
 
     /** The state column, padded to the longest label; empty without a baseline. */
