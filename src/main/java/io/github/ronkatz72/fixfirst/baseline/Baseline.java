@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.ManifestPath;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import io.github.ronkatz72.fixfirst.report.JsonReport;
@@ -114,7 +115,7 @@ public final class Baseline {
                 return State.NEW;
             }
         } else {
-            String manifest = normalize(f.location().uri());
+            String manifest = ManifestPath.normalize(f.location().uri());
             Set<String> advisories = advisories(f.cves(), f.ruleId());
             Set<String> known = new HashSet<>();
             Prior seen = null;
@@ -199,7 +200,7 @@ public final class Baseline {
             PackageRef pkg = PackageRef.of(f).orElse(null);
             if (pkg != null) {
                 reported.computeIfAbsent(key(pkg), k -> new ArrayList<>()).add(new Known(
-                        pkg, normalize(f.location().uri()), advisories(f.cves(), f.ruleId()), null));
+                        pkg, ManifestPath.normalize(f.location().uri()), advisories(f.cves(), f.ruleId()), null));
             }
         }
         int fixed = 0;
@@ -323,7 +324,7 @@ public final class Baseline {
             ids.add(cve.textValue());
         }
         PackageRef ref = new PackageRef(name.textValue(), version.textValue());
-        Known known = new Known(ref, normalize(manifest.textValue()), advisories(ids, ruleId.textValue()), prior);
+        Known known = new Known(ref, ManifestPath.normalize(manifest.textValue()), advisories(ids, ruleId.textValue()), prior);
         packages.computeIfAbsent(key(ref), k -> new ArrayList<>()).add(known);
         if (ranked) {
             rankedDependencies.add(known);
@@ -353,19 +354,6 @@ public final class Baseline {
             ids.add(ruleId);
         }
         return ids;
-    }
-
-    /**
-     * Forward slashes, without a leading "./" or "/", as Grype writes it. Unlike duplicate
-     * merging, one path ending in the other is not enough: a package added to
-     * {@code module/pom.xml} is new even when the root {@code pom.xml} already had it.
-     */
-    private static String normalize(String uri) {
-        String p = uri.replace('\\', '/');
-        while (p.startsWith("./") || p.startsWith("/")) {
-            p = p.substring(p.startsWith("/") ? 1 : 2);
-        }
-        return p;
     }
 
     private static ObjectMapper mapper(long maxBytes) {

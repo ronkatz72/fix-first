@@ -54,11 +54,18 @@ class FixFirstTest {
     @Test
     void byPackageNeedsAWholeNumberOfAtLeastOneAndIsGivenOnce() throws Exception {
         for (String bad : new String[] {"--by-package=0", "--by-package=-1", "--by-package=ten", "--by-package=",
-                "--by-package=2.5"}) {
+                "--by-package=2.5", "--by-package=99999999999"}) {
             err.reset();
             assertEquals(FixFirst.EXIT_USAGE, run(bad, fixture("trivy.sarif")), bad);
-            assertTrue(err.toString(StandardCharsets.UTF_8).contains("--by-package=N needs a whole number"), bad);
+            // The error line is cleaned of trailing spaces, so an empty value ends with "was:".
+            String message = err.toString(StandardCharsets.UTF_8);
+            assertTrue(message.contains("--by-package=N needs a whole number from 1 to 2147483647, was:"), bad);
+            assertTrue(message.contains("was: " + bad.substring("--by-package=".length())) || bad.endsWith("="), bad);
         }
+        out.reset();
+        assertEquals(FixFirst.EXIT_OK, run("--by-package=2147483647", fixture("trivy.sarif")),
+                "the largest number is the same as all packages");
+        assertFalse(out.toString(StandardCharsets.UTF_8).contains(" more package"));
         err.reset();
         assertEquals(FixFirst.EXIT_USAGE, run("--by-package", "--by-package=3", fixture("trivy.sarif")));
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("--by-package given more than once"));
