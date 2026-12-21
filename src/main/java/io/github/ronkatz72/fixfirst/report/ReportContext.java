@@ -15,12 +15,19 @@ import java.util.Locale;
  * @param kev               the KEV catalog used, or null when none was given
  * @param epss              the EPSS scores used, or null when none were given
  * @param baseline          the earlier report to compare with, or null for no comparison
+ * @param byPackage         add the section that groups dependency findings by package to the
+ *                          text report (the JSON report always has it)
  */
-public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline) {
+public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, boolean byPackage) {
 
     /** A run that is not compared with an earlier one. */
     public ReportContext(boolean includeSuppressed, Kev kev, Epss epss) {
-        this(includeSuppressed, kev, epss, null);
+        this(includeSuppressed, kev, epss, null, false);
+    }
+
+    /** A run without the package section in the text report. */
+    public ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline) {
+        this(includeSuppressed, kev, epss, baseline, false);
     }
 
     /** The CISA KEV catalog used: its version (may be empty) and how many CVEs it lists. */

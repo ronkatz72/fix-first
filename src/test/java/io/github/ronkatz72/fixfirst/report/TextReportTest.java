@@ -224,6 +224,48 @@ class TextReportTest {
         assertFalse(render(List.of(other), false).contains("OWASP"));
     }
 
+    private static RankedFinding dependency(String cve, String pkg, Severity severity) {
+        Finding f = new Finding("Trivy", cve, severity, null, "Package: " + pkg + "\nInstalled Version: 1.0",
+                new Location("pom.xml", 0), Set.of(), Set.of(cve), false);
+        return new RankedFinding(f, severity, null, null, null, null, List.of());
+    }
+
+    private static String renderByPackage(boolean byPackage, RankedFinding... findings) throws Exception {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        new TextReport().write(List.of(findings),
+                new ReportContext(false, null, null, null, byPackage), new PrintStream(buffer, true, StandardCharsets.UTF_8));
+        return buffer.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void listsPackagesBeforeTheFindingsOnlyWhenAsked() throws Exception {
+        RankedFinding a = dependency("CVE-2024-0001", "org.example:lib", Severity.HIGH);
+        RankedFinding b = dependency("CVE-2024-0002", "org.example:lib", Severity.LOW);
+
+        String with = renderByPackage(true, a, b);
+        assertTrue(with.contains("By package (1 package, 2 findings):"), with);
+        assertTrue(with.contains("HIGH      org.example:lib 1.0 (maven): 2 findings, 2 vulnerabilities, pom.xml"), with);
+        assertTrue(with.indexOf("By package") < with.indexOf("[Trivy]"), "packages come first: " + with);
+        assertFalse(renderByPackage(false, a, b).contains("By package"));
+    }
+
+    @Test
+    void aPackageLineNeverLooksLikeARankedFindingToTheAction() throws Exception {
+        String out = renderByPackage(true, dependency("CVE-2024-0001", "org.example:lib", Severity.CRITICAL));
+
+        // The action counts the lines that start with a rank and a priority, such as "1. CRITICAL".
+        long ranked = out.lines().filter(l -> l.matches("\\s*\\d+\\.\\s+[A-Z]+.*")).count();
+        assertEquals(1, ranked, "only the finding itself: " + out);
+    }
+
+    @Test
+    void printsNoPackageSectionWithoutDependencyFindings() throws Exception {
+        String out = renderByPackage(true, new RankedFinding(finding("r1", Severity.HIGH, 7.5), Severity.HIGH,
+                null, null, null, null, List.of()));
+
+        assertFalse(out.contains("By package"), out);
+    }
+
     private static String renderWithVersion(String version) {
         RankedFinding r = new RankedFinding(finding("r1", Severity.HIGH, 7.5), Severity.HIGH,
                 null, null, null, null, List.of());

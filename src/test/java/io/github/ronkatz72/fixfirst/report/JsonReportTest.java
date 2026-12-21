@@ -51,6 +51,32 @@ class JsonReportTest {
             new ReportContext.Kev("2026.12.08", 1815), new ReportContext.Epss("2026-12-08", 421025, 0.1));
 
     @Test
+    void groupsDependencyFindingsByPackageAndPointsToThemByFingerprint() throws Exception {
+        JsonNode root = json(new JsonReport(), List.of(raisedByKev(), code("sqli", Severity.HIGH, false)), WITH_INTEL);
+
+        JsonNode packages = root.get("packages");
+        assertEquals(1, packages.get("schema").asInt());
+        assertEquals(1, packages.get("groups").size(), "the code finding is not a package");
+        JsonNode group = packages.get("groups").get(0);
+        assertEquals("maven", group.get("ecosystem").asText());
+        assertEquals("org.example:lib", group.get("name").asText());
+        assertEquals("1.0", group.get("version").asText());
+        assertEquals("critical", group.get("priority").asText());
+        assertEquals(1, group.get("knownExploited").asInt());
+        assertEquals(0.94358, group.get("maxEpss").asDouble(), 1e-9);
+        assertEquals(1, group.get("byPriority").get("critical").asInt());
+        assertEquals(root.get("findings").get(0).get("fingerprints").get("fixFirst/v2").asText(),
+                group.get("fingerprints").get(0).asText());
+    }
+
+    @Test
+    void writesAnEmptyPackageSectionWithoutDependencyFindings() throws Exception {
+        JsonNode root = json(new JsonReport(), List.of(code("sqli", Severity.HIGH, false)), WITH_INTEL);
+
+        assertEquals(0, root.get("packages").get("groups").size());
+    }
+
+    @Test
     void writesSummaryIntelAndRankedFindings() throws Exception {
         JsonNode root = json(new JsonReport(), List.of(raisedByKev(), code("sqli", Severity.HIGH, false)), WITH_INTEL);
 
