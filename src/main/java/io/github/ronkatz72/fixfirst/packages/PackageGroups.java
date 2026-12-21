@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -226,21 +227,28 @@ public final class PackageGroups {
 
         void addAll(Finding f) {
             if (f.cves().size() > 1) {
-                f.cves().forEach(this::add);
+                f.cves().forEach(cve -> add(norm(cve)));
                 return;
             }
-            Set<String> ids = new TreeSet<>(f.cves());
-            ids.addAll(f.aliases());
+            Set<String> ids = new TreeSet<>();
+            f.cves().forEach(cve -> ids.add(norm(cve)));
+            f.aliases().forEach(alias -> ids.add(norm(alias)));
             if (f.cves().isEmpty()) {
-                ids.add(f.ruleId());
+                ids.add(norm(f.ruleId()));
             }
             same(ids);
         }
 
         /** The CVE that ranked a finding, as the ranking found it in KEV. */
         void known(String cve) {
-            add(cve);
-            ranked.add(cve);
+            String id = norm(cve);
+            add(id);
+            ranked.add(id);
+        }
+
+        /** Ids are compared in upper case, as everywhere else, whoever built the finding. */
+        private static String norm(String id) {
+            return id.strip().toUpperCase(Locale.ROOT);
         }
 
         /** These ids are one vulnerability. */

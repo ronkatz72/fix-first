@@ -330,4 +330,35 @@ class PackageGroupsTest {
 
         assertEquals(1, g.knownExploited());
     }
+
+    /** A finding with two CVEs that the ranking found in KEV by the first of them. */
+    private static RankedFinding twoCvesRankedByKev(String rankedCve) {
+        RankedFinding two = withCves("org.example:lib", Set.of(LOG4SHELL, SPRING4SHELL), Set.of());
+        return new RankedFinding(two.finding(), Severity.CRITICAL,
+                new KevCatalog.Entry(rankedCve, LocalDate.of(2021, 12, 10), LocalDate.of(2021, 12, 24), true),
+                rankedCve, 0.9, 0.99, List.of("in CISA KEV"));
+    }
+
+    @Test
+    void countsAMultiCveKevFindingTogetherWithAnOsvAndGrypeAliasPair() throws Exception {
+        List<RankedFinding> findings = List.of(twoCvesRankedByKev(LOG4SHELL),
+                osvWithAlias(LOG4SHELL, "GHSA-JFH8-C2JP-5V3Q"), grypeGhsa("GHSA-JFH8-C2JP-5V3Q"));
+
+        PackageGroups.Group withCatalog = PackageGroups.of(findings, kev()).get(0);
+        PackageGroups.Group withoutCatalog = PackageGroups.of(findings).get(0);
+
+        // Log4Shell with its GHSA id, and Spring4Shell.
+        assertEquals(2, withCatalog.vulnerabilities());
+        assertEquals(2, withCatalog.knownExploited());
+        assertEquals(2, withoutCatalog.vulnerabilities());
+        assertEquals(1, withoutCatalog.knownExploited(), "only the one that ranked the finding");
+    }
+
+    @Test
+    void comparesTheCveThatRankedAFindingInUpperCaseLikeEveryOtherId() {
+        PackageGroups.Group g = PackageGroups.of(List.of(twoCvesRankedByKev(LOG4SHELL.toLowerCase()))).get(0);
+
+        assertEquals(2, g.vulnerabilities(), "the lower case id is not a third vulnerability");
+        assertEquals(1, g.knownExploited());
+    }
 }
