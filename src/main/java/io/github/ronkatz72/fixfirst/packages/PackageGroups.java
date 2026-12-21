@@ -8,12 +8,14 @@ import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -50,11 +52,30 @@ public final class PackageGroups {
      * @param maxEpss         the highest EPSS score of a finding of the group, empty if none has one
      * @param manifests       the files that name the package
      * @param scanners        the tools that reported it
+     * @param fixes           what the scanners that say anything about a fix reported, one entry
+     *                        for each, ordered by scanner name. A scanner that is not listed
+     *                        said nothing, which is not the same as saying there is no fix.
      */
     public record Group(String ecosystem, String name, String version, List<RankedFinding> findings,
                         Severity priority, Map<Severity, Integer> byPriority, int vulnerabilities,
                         int knownExploited, OptionalDouble maxEpss, SortedSet<String> manifests,
-                        SortedSet<String> scanners) {
+                        SortedSet<String> scanners, List<ScannerFix> fixes) {
+    }
+
+    /**
+     * The fixed versions one scanner reported for a package. The versions can differ from one
+     * finding to the next, as every vulnerability has its own, and nothing here says that one
+     * upgrade resolves all of them: that is for the person who upgrades to check.
+     *
+     * @param scanner       the tool
+     * @param versions      every version it named for any finding of the group, in a steady order
+     *                      that does not say which is newest
+     * @param withFix       findings for which it named a version
+     * @param noFixReported findings for which it said that no fix is available
+     * @param noInformation findings for which it said nothing about a fix
+     */
+    public record ScannerFix(String scanner, SortedSet<String> versions, int withFix, int noFixReported,
+                             int noInformation) {
     }
 
     /**
@@ -165,6 +186,43 @@ public final class PackageGroups {
         return new Group(ecosystem, name, refs.get(0).version(), List.copyOf(findings), top, byPriority,
                 vulnerabilities.size(), exploited.size(),
                 epss == null ? OptionalDouble.empty() : OptionalDouble.of(epss),
-                manifests, scanners);
+                manifests, scanners, fixes(findings));
+    }
+
+    /** One entry for every scanner that named a version or said that there is none. */
+    private static List<ScannerFix> fixes(List<RankedFinding> findings) {
+        record Tally(TreeSet<String> versions, int[] counts) {
+        }
+        Map<String, Tally> byScanner = new TreeMap<>();
+        for (RankedFinding r : findings) {
+            // A finding that several scanners reported counts once for each of them.
+            List<Finding> reports = new ArrayList<>();
+            reports.add(r.finding());
+            reports.addAll(r.duplicates());
+            HashSet<String> counted = new HashSet<>();
+            for (Finding f : reports) {
+                if (!counted.add(f.tool())) {
+                    continue;
+                }
+                FixedVersions.Fix fix = FixedVersions.of(f);
+                Tally t = byScanner.computeIfAbsent(f.tool(),
+                        k -> new Tally(new TreeSet<>(FixedVersions.VERSION_ORDER), new int[3]));
+                switch (fix.status()) {
+                    case FIXED -> {
+                        t.versions().addAll(fix.versions());
+                        t.counts()[0]++;
+                    }
+                    case NONE_REPORTED -> t.counts()[1]++;
+                    case UNKNOWN -> t.counts()[2]++;
+                }
+            }
+        }
+        List<ScannerFix> result = new ArrayList<>();
+        byScanner.forEach((scanner, t) -> {
+            if (t.counts()[0] + t.counts()[1] > 0) {
+                result.add(new ScannerFix(scanner, t.versions(), t.counts()[0], t.counts()[1], t.counts()[2]));
+            }
+        });
+        return result;
     }
 }

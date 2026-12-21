@@ -237,7 +237,7 @@ public final class Duplicates {
                 if (best != shown.location()) {
                     shown = new Finding(shown.tool(), shown.ruleId(), shown.severity(), shown.securitySeverity(),
                             shown.message(), best, shown.cwes(), shown.cves(), shown.suppressed(),
-                            shown.scannerFingerprint());
+                            shown.scannerFingerprint(), shown.ruleDescription());
                 }
             }
             return new RankedFinding(shown, first.priority(), first.kev(), first.epssCve(), first.epss(),

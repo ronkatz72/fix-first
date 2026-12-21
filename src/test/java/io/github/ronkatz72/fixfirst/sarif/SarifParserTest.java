@@ -42,6 +42,24 @@ class SarifParserTest {
     }
 
     @Test
+    void keepsTheDescriptionOfTheRuleOfAGrypeResult() throws Exception {
+        Finding log4j = byRuleId(parser.parse(fixture("grype.sarif"))).get("CVE-2021-44228-log4j-core");
+
+        assertEquals("Version 2.14.1 is affected with an available fix in versions 2.15.0", log4j.ruleDescription());
+    }
+
+    @Test
+    void dropsARuleDescriptionThatIsLongerThanWhatAFixNeeds() throws Exception {
+        String sarif = "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"x\",\"rules\":["
+                + "{\"id\":\"r\",\"fullDescription\":{\"text\":\"" + "a".repeat(SarifParser.MAX_RULE_DESCRIPTION + 1)
+                + "\"}}]}},\"results\":[{\"ruleId\":\"r\",\"message\":{\"text\":\"m\"}}]}]}";
+
+        Finding f = parser.parse(new ByteArrayInputStream(sarif.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+
+        assertEquals(null, f.ruleDescription());
+    }
+
+    @Test
     void semgrepFindingsUseRuleLevelAndCweTags() throws Exception {
         List<Finding> findings = parser.parse(fixture("semgrep.sarif"));
 
