@@ -482,4 +482,21 @@ class SarifParserTest {
         assertEquals(SarifParser.MAX_ALIASES, f.aliases().size());
         assertFalse(f.aliases().contains("NOT AN ID"));
     }
+
+    @Test
+    void keepsAtMostAFewDozenAliasesAlsoWhenTheyAreAllInTheTags() throws Exception {
+        StringBuilder tags = new StringBuilder();
+        String alphabet = "23456789";
+        for (int i = 0; i < 64; i++) {
+            tags.append(i == 0 ? "" : ",").append("\"GHSA-2222-2222-22")
+                    .append(alphabet.charAt(i / 8)).append(alphabet.charAt(i % 8)).append("\"");
+        }
+        String sarif = "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"Trivy\",\"rules\":["
+                + "{\"id\":\"r\",\"properties\":{\"tags\":[" + tags + "]}}]}},\"results\":[{\"ruleId\":\"r\","
+                + "\"message\":{\"text\":\"m\"}}]}]}";
+
+        Finding f = parser.parse(new ByteArrayInputStream(sarif.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+
+        assertEquals(SarifParser.MAX_ALIASES, f.aliases().size());
+    }
 }

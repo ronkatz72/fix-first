@@ -284,7 +284,9 @@ public final class SarifParser {
      * merely mentions other vulnerabilities.
      */
     static Set<String> aliases(String message, JsonNode rule, List<String> names) {
-        Set<String> found = new TreeSet<>(Identifiers.advisories(names));
+        Set<String> found = new TreeSet<>();
+        // Through addAlias like the others, so that the limit holds for them too.
+        Identifiers.advisories(names).forEach(id -> addAlias(found, id));
         JsonNode deprecated = rule.path("deprecatedIds");
         if (deprecated.isArray()) {
             for (JsonNode id : deprecated) {
