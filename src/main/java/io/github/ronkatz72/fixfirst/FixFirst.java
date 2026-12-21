@@ -171,7 +171,8 @@ public final class FixFirst {
                     if (byPackage < 1) {
                         byPackage = 0;
                         usageError = usageError != null ? usageError
-                                : "--by-package=N needs a whole number of at least 1, was: " + value;
+                                : "--by-package=N needs a whole number from 1 to " + Integer.MAX_VALUE
+                                + ", was: " + value;
                     }
                 }
             } else if ("--keep-previous".equals(arg)) {
