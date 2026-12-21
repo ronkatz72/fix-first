@@ -1,5 +1,6 @@
 package io.github.ronkatz72.fixfirst.report;
 
+import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
 import java.util.LinkedHashMap;
@@ -24,10 +25,11 @@ final class ScannerCounts {
     static Map<String, Integer> of(List<RankedFinding> active) {
         Map<String, Integer> counts = new TreeMap<>();
         for (RankedFinding r : active) {
-            // One report per scanner in a finding: a second one from the same scanner is a
-            // separate finding.
-            for (String tool : r.tools()) {
-                counts.merge(tool, 1, Integer::sum);
+            // Every report, not the names of the tools: that the counts add up to the findings
+            // plus the duplicates that were merged then holds by construction.
+            counts.merge(r.finding().tool(), 1, Integer::sum);
+            for (Finding duplicate : r.duplicates()) {
+                counts.merge(duplicate.tool(), 1, Integer::sum);
             }
         }
         Map<String, Integer> sorted = new LinkedHashMap<>();

@@ -45,4 +45,12 @@ class ScannerCountsTest {
     void hasNothingForAReportWithoutFindings() {
         assertTrue(ScannerCounts.of(List.of()).isEmpty());
     }
+
+    @Test
+    void countsEveryReportOfAFindingWhateverTheNamesOfItsTools() {
+        Map<String, Integer> counts = ScannerCounts.of(List.of(
+                ranked(finding("Trivy", "r1"), finding("Trivy", "r1-again"))));
+
+        assertEquals(Map.of("Trivy", 2), counts);
+    }
 }

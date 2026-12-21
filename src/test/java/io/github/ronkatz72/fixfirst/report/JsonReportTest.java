@@ -306,4 +306,32 @@ class JsonReportTest {
         assertEquals(1, byTool.get("Semgrep OSS").asInt());
         assertEquals(3, byTool.size());
     }
+
+    @Test
+    void theCountsOfTheScannersAddUpToTheFindingsAndTheMergedDuplicates() throws Exception {
+        JsonNode summary = json(new JsonReport(), List.of(raisedByKev(), code("sqli", Severity.HIGH, false)), WITH_INTEL)
+                .get("summary");
+
+        int total = 0;
+        for (JsonNode n : summary.get("byTool")) {
+            total += n.asInt();
+        }
+        assertEquals(summary.get("findings").asInt() + summary.get("duplicatesMerged").asInt(), total);
+    }
+
+    @Test
+    void countsOnlyTheListedFindingsAndKeepsTheNameOfAScannerAsItIs() throws Exception {
+        Finding quiet = new Finding("Quiet", "r9", Severity.HIGH, null, "m", new Location("a.java", 9),
+                Set.of(), Set.of(), true);
+        Finding odd = new Finding("Evil\u001b[31mTool", "r1", Severity.LOW, null, "m", new Location("a.java", 1),
+                Set.of(), Set.of(), false);
+
+        JsonNode byTool = json(new JsonReport(), List.of(
+                new RankedFinding(quiet, Severity.HIGH, null, null, null, null, List.of()),
+                new RankedFinding(odd, Severity.LOW, null, null, null, null, List.of())), WITH_INTEL)
+                .get("summary").get("byTool");
+
+        assertFalse(byTool.has("Quiet"), "a suppressed finding is not listed, so it is not counted");
+        assertEquals(1, byTool.get("Evil\u001b[31mTool").asInt());
+    }
 }

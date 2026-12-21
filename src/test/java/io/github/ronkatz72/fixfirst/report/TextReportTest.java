@@ -375,4 +375,26 @@ class TextReportTest {
 
         assertTrue(out.contains("Reported by scanner: Test 2\n"), out);
     }
+
+    @Test
+    void leavesAScannerOutOfTheCountsWhenAllItsFindingsAreSuppressed() {
+        Finding quiet = new Finding("Quiet", "r9", Severity.HIGH, null, "m", new Location("a.java", 9),
+                Set.of(), Set.of(), true);
+
+        String out = render(List.of(finding("r1", Severity.HIGH, -1), quiet), false);
+
+        assertTrue(out.contains("Reported by scanner: Test 1\n"), out);
+        assertFalse(out.contains("Quiet"), out);
+    }
+
+    @Test
+    void cleansTheNameOfAScannerInTheCounts() {
+        Finding hostile = new Finding("Evil\u001b[31mTool", "r1", Severity.LOW, null, "m", new Location("a.java", 1),
+                Set.of(), Set.of(), false);
+
+        String out = render(List.of(hostile), false);
+
+        assertTrue(out.contains("Reported by scanner: Evil[31mTool 1\n"), out);
+        assertFalse(out.contains("\u001b"), "no escape character in the report");
+    }
 }
