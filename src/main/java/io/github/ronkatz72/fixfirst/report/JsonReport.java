@@ -135,6 +135,9 @@ public final class JsonReport implements ReportFormat {
         summary.put("knownExploited", active.stream().filter(RankedFinding::inKev).count());
         summary.put("raised", active.stream().filter(RankedFinding::raised).count());
         summary.put("duplicatesMerged", active.stream().mapToInt(r -> r.duplicates().size()).sum());
+        // As each scanner reported them, so an issue that several reported counts for each.
+        ObjectNode byTool = summary.putObject("byTool");
+        ScannerCounts.of(active).forEach(byTool::put);
         summary.put("suppressed", suppressed);
         // Every category, zero included, so a dashboard always finds all ten keys. A finding in
         // two categories counts in both; "none" counts findings in no category.

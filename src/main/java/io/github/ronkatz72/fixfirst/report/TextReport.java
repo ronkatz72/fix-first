@@ -102,6 +102,14 @@ public final class TextReport implements ReportFormat {
             out.printf("%d duplicate %s merged: the same issue reported by more than one tool is listed once%n",
                     duplicates, duplicates == 1 ? "report" : "reports");
         }
+        Map<String, Integer> byScanner = ScannerCounts.of(active);
+        if (!byScanner.isEmpty()) {
+            // Not a rank and a priority: the action counts the findings by lines like that.
+            out.printf("Reported by scanner: %s%s%n",
+                    String.join(", ", byScanner.entrySet().stream()
+                            .map(e -> clean(e.getKey()) + " " + e.getValue()).toList()),
+                    duplicates > 0 ? " (an issue that several scanners reported counts for each)" : "");
+        }
         if (!intelSummary.isEmpty()) {
             long inKev = active.stream().filter(RankedFinding::inKev).count();
             long raised = active.stream().filter(RankedFinding::raised).count();

@@ -354,4 +354,25 @@ class TextReportTest {
         String out = buffer.toString(StandardCharsets.UTF_8);
         assertTrue(out.contains("1 finding, 2 vulnerabilities, 2 known exploited, pom.xml"), out);
     }
+
+    @Test
+    void saysHowManyFindingsEachScannerReportedAndThatAMergedIssueCountsForEach() {
+        Finding trivy = new Finding("Trivy", "CVE-2024-0001", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0", new Location("pom.xml", 3), Set.of(), Set.of("CVE-2024-0001"), false);
+        Finding osv = new Finding("osv-scanner", "CVE-2024-0001", Severity.HIGH, null,
+                "Package 'org.example:lib@1.0' is vulnerable to 'CVE-2024-0001'.", new Location("/w/pom.xml", 0),
+                Set.of(), Set.of("CVE-2024-0001"), false);
+        Finding code = new Finding("Trivy", "r2", Severity.LOW, null, "m", new Location("a.txt", 1), Set.of(), Set.of(), false);
+
+        String out = render(List.of(trivy, osv, code), false);
+
+        assertTrue(out.contains("Reported by scanner: Trivy 2, osv-scanner 1 (an issue that several scanners reported counts for each)"), out);
+    }
+
+    @Test
+    void doesNotExplainTheCountsOfScannersWhenNothingWasMerged() {
+        String out = render(List.of(finding("a", Severity.HIGH, -1), finding("b", Severity.LOW, -1)), false);
+
+        assertTrue(out.contains("Reported by scanner: Test 2\n"), out);
+    }
 }

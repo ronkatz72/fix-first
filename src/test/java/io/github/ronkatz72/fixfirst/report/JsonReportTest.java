@@ -294,4 +294,16 @@ class JsonReportTest {
         assertEquals(2, group.get("vulnerabilities").asInt());
         assertEquals(1, group.get("knownExploited").asInt());
     }
+
+    @Test
+    void countsTheFindingsOfEachScannerInTheSummary() throws Exception {
+        JsonNode byTool = json(new JsonReport(), List.of(raisedByKev(), code("sqli", Severity.HIGH, false)), WITH_INTEL)
+                .get("summary").get("byTool");
+
+        // The merged issue was reported by Trivy and by osv-scanner, so it counts for both.
+        assertEquals(1, byTool.get("Trivy").asInt());
+        assertEquals(1, byTool.get("osv-scanner").asInt());
+        assertEquals(1, byTool.get("Semgrep OSS").asInt());
+        assertEquals(3, byTool.size());
+    }
 }

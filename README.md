@@ -510,7 +510,7 @@ only added, never renamed or removed.
   "format": "fix-first/1",
   "fixFirstVersion": "0.6.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
-               "raised", "duplicatesMerged", "suppressed",
+               "raised", "duplicatesMerged", "byTool": {"Trivy": 5, ...}, "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
   "intel":   { "kev": {"version", "cves"} or null,
                "epss": {"scoreDate", "cves", "threshold"} or null },
@@ -711,6 +711,12 @@ Exploitation data: CISA KEV 2026.12.09 (1821 CVEs), EPSS 2026-12-09 (423977 CVEs
 The one finding attackers are known to exploit was rated HIGH by the scanner, and is now
 first, ahead of a 9.8 with less evidence of exploitation. The five scanners made 189 reports;
 all 55 of OSV-Scanner's and all 36 of Grype's were also reported by Trivy, so 98 issues remain.
+
+A report also says how many findings each scanner reported, in a line such as
+`Reported by scanner: Trivy 5, grype 4, osv-scanner 3`, and in `summary.byTool` of the JSON
+report. An issue that several scanners reported counts for each of them, so the counts add up to
+the findings plus the duplicates that were merged. A scanner that is missing from the line
+reported nothing in the findings that are listed.
 
 The scanners run from releases pinned by our own SHA-256 (Trivy, OSV-Scanner, Grype, Gitleaks) or image digest
 (Semgrep), not by version tag: in March 2026 a compromised Trivy release was published with
