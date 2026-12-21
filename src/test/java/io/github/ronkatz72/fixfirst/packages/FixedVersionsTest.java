@@ -89,6 +89,33 @@ class FixedVersionsTest {
     }
 
     @Test
+    void cutsAFullStopAfterTheLastGrypeVersion() {
+        Fix fix = FixedVersions.of(grype("Version 2.14.1 is affected with an available fix in versions 2.15.0, 2.12.2."));
+
+        assertEquals(List.of("2.12.2", "2.15.0"), List.copyOf(fix.versions()));
+    }
+
+    @Test
+    void keepsPreReleaseQualifiersOfAGrypeVersion() {
+        Fix fix = FixedVersions.of(grype("Version 1.0 is affected with an available fix in versions 2.0.0-beta.1, 1.2.3-rc1"));
+
+        assertEquals(Status.FIXED, fix.status());
+        assertEquals(Set.of("2.0.0-beta.1", "1.2.3-rc1"), Set.copyOf(fix.versions()));
+    }
+
+    @Test
+    void aSentenceAfterTheGrypeVersionsMakesItUnknownInsteadOfGuessing() {
+        assertEquals(Status.UNKNOWN, FixedVersions.of(
+                grype("Version 1.0 is affected with an available fix in versions 2.15.0. See the advisory")).status());
+    }
+
+    @Test
+    void aMultiLineGrypeDescriptionIsUnknownInsteadOfGuessing() {
+        assertEquals(Status.UNKNOWN, FixedVersions.of(
+                grype("Version 1.0 is affected with an available fix in versions 2.15.0\nMore text")).status());
+    }
+
+    @Test
     void ordersVersionsByTheirNumbers() {
         Fix fix = FixedVersions.of(trivy(TRIVY_START + "Fixed Version: 1.10.0, 1.9, 1.9.1, 1.2"));
 
