@@ -273,4 +273,46 @@ class DuplicatesTest {
         assertEquals(List.of(only), merged);
         assertFalse(merged.get(0).tools().isEmpty());
     }
+
+    private static Finding osvWithAlias(Set<String> cves, String alias) {
+        return new Finding("osv-scanner", cves.iterator().next(), Severity.HIGH, null,
+                "Package 'org.example:lib@1.0' is vulnerable to '" + cves.iterator().next() + "' (also known as '" + alias + "').",
+                new Location("/w/pom.xml", 0), Set.of(), cves, false, null, null, Set.of(alias));
+    }
+
+    /** Grype without --by-cve: the advisory is a GHSA id and there is no CVE. */
+    private static Finding grypeGhsa(String ghsa) {
+        return new Finding("Grype", "GHSA-" + ghsa.substring(5).toLowerCase() + "-lib", Severity.HIGH, null,
+                "A HIGH vulnerability in java-archive package: lib, version 1.0 was found at: /pom.xml",
+                new Location("/pom.xml", 0), Set.of(), Set.of(), false, null, null, Set.of(ghsa));
+    }
+
+    @Test
+    void mergesAGhsaOnlyReportWithTheCveReportThatNamesTheSameGhsaAsAnAlias() {
+        List<RankedFinding> merged = merge(
+                osvWithAlias(Set.of("CVE-2021-44228"), "GHSA-JFH8-C2JP-5V3Q"),
+                grypeGhsa("GHSA-JFH8-C2JP-5V3Q"));
+
+        assertEquals(1, merged.size());
+        assertEquals(Set.of("osv-scanner", "Grype"), Set.copyOf(merged.get(0).tools()));
+    }
+
+    @Test
+    void keepsAGhsaOnlyReportApartWhenItsIdIsNotAnAliasOfTheOther() {
+        List<RankedFinding> merged = merge(
+                osvWithAlias(Set.of("CVE-2021-44228"), "GHSA-JFH8-C2JP-5V3Q"),
+                grypeGhsa("GHSA-599F-7C49-W659"));
+
+        assertEquals(2, merged.size());
+    }
+
+    @Test
+    void doesNotMergeOnAnAliasOfAFindingThatNamesSeveralCves() {
+        // The alias could belong to either CVE, and a wrong merge hides a separate piece of work.
+        List<RankedFinding> merged = merge(
+                osvWithAlias(Set.of("CVE-2021-44228", "CVE-2022-22965"), "GHSA-JFH8-C2JP-5V3Q"),
+                grypeGhsa("GHSA-JFH8-C2JP-5V3Q"));
+
+        assertEquals(2, merged.size());
+    }
 }

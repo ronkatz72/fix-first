@@ -813,7 +813,7 @@ issue:
 
 | Kind | Same issue when |
 |---|---|
-| Dependencies | they share a CVE and name the same package, the same version and the same manifest file. Lines are ignored, because OSV-Scanner gives none. |
+| Dependencies | they share a CVE, or a GHSA id that a scanner gives as the same vulnerability's alias (OSV-Scanner, Grype), and name the same package, the same version and the same manifest file. Lines are ignored, because OSV-Scanner gives none. |
 | Code | they share a CWE and point to the same line of the same file. |
 | Secrets | both come from a secret scanner and point to the same line of the same file. |
 
