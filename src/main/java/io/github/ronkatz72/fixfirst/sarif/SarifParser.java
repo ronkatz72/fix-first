@@ -255,7 +255,17 @@ public final class SarifParser {
                 firstNonEmpty(Identifiers.cwes(names), Identifiers.cwes(freeText)),
                 firstNonEmpty(Identifiers.cves(names), Identifiers.cves(freeText)),
                 isSuppressed(result),
-                scannerFingerprint(result));
+                scannerFingerprint(result),
+                ruleDescription(rule));
+    }
+
+    /** Longest rule description kept. Longer ones are help texts, which nothing reads. */
+    static final int MAX_RULE_DESCRIPTION = 512;
+
+    /** The rule's {@code fullDescription}, or null when there is none or it is long. */
+    static String ruleDescription(JsonNode rule) {
+        String description = text(rule.path("fullDescription").path("text"), null);
+        return description != null && description.length() <= MAX_RULE_DESCRIPTION ? description : null;
     }
 
     /** Longest scanner fingerprint value kept; longer ones are ignored as malformed. */

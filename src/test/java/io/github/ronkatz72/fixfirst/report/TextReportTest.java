@@ -250,6 +250,22 @@ class TextReportTest {
     }
 
     @Test
+    void showsWhatEachScannerReportedAsTheFixWithoutSayingOneVersionFixesAll() throws Exception {
+        Finding a = new Finding("Trivy", "CVE-2024-0001", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version: 1.2",
+                new Location("pom.xml", 0), Set.of(), Set.of("CVE-2024-0001"), false);
+        Finding b = new Finding("Trivy", "CVE-2024-0002", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version:",
+                new Location("pom.xml", 0), Set.of(), Set.of("CVE-2024-0002"), false);
+
+        String out = renderByPackage(true,
+                new RankedFinding(a, Severity.HIGH, null, null, null, null, List.of()),
+                new RankedFinding(b, Severity.HIGH, null, null, null, null, List.of()));
+
+        assertTrue(out.contains("            fixed versions reported: Trivy 1.2 (for 1 of 2 findings, none reported for 1)"), out);
+    }
+
+    @Test
     void aPackageLineNeverLooksLikeARankedFindingToTheAction() throws Exception {
         String out = renderByPackage(true, dependency("CVE-2024-0001", "org.example:lib", Severity.CRITICAL));
 

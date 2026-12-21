@@ -21,6 +21,9 @@ import java.util.Set;
  * @param scannerFingerprint the scanner's own identity for the finding that does not depend on its
  *                         line number, such as CodeQL's {@code primaryLocationLineHash}, or
  *                         {@code null} when it gave none. Used by {@code fixFirst/v2}.
+ * @param ruleDescription  the text of the rule's {@code fullDescription}, or {@code null} when it has
+ *                         none or it is long. Grype says there which versions fix a vulnerability. It
+ *                         is not part of any fingerprint.
  */
 public record Finding(
         String tool,
@@ -32,12 +35,21 @@ public record Finding(
         Set<String> cwes,
         Set<String> cves,
         boolean suppressed,
-        String scannerFingerprint) {
+        String scannerFingerprint,
+        String ruleDescription) {
+
+    /** A finding without a rule description. */
+    public Finding(String tool, String ruleId, Severity severity, Double securitySeverity, String message,
+                   Location location, Set<String> cwes, Set<String> cves, boolean suppressed,
+                   String scannerFingerprint) {
+        this(tool, ruleId, severity, securitySeverity, message, location, cwes, cves, suppressed,
+                scannerFingerprint, null);
+    }
 
     /** A finding without a fingerprint of the scanner's own. */
     public Finding(String tool, String ruleId, Severity severity, Double securitySeverity, String message,
                    Location location, Set<String> cwes, Set<String> cves, boolean suppressed) {
-        this(tool, ruleId, severity, securitySeverity, message, location, cwes, cves, suppressed, null);
+        this(tool, ruleId, severity, securitySeverity, message, location, cwes, cves, suppressed, null, null);
     }
 
     public Finding {

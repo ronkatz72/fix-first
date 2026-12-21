@@ -251,6 +251,17 @@ public final class JsonReport implements ReportFormat {
             }
             group.set("manifests", strings(g.manifests()));
             group.set("scanners", strings(g.scanners()));
+            // As each scanner reported them: the versions differ by vulnerability, and no field
+            // here says that one upgrade resolves every finding of the package.
+            ArrayNode fixes = group.putArray("fixedVersions");
+            for (PackageGroups.ScannerFix fix : g.fixes()) {
+                ObjectNode entry = fixes.addObject();
+                entry.put("scanner", fix.scanner());
+                entry.set("versions", strings(fix.versions()));
+                entry.put("findingsWithFix", fix.withFix());
+                entry.put("noFixReported", fix.noFixReported());
+                entry.put("noInformation", fix.noInformation());
+            }
             ArrayNode fingerprints = group.putArray("fingerprints");
             g.findings().forEach(r -> fingerprints.add(v2.get(r.finding())));
         }

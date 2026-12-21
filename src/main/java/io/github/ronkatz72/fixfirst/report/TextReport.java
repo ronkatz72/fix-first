@@ -187,8 +187,31 @@ public final class TextReport implements ReportFormat {
                     : String.join(", ", manifests.subList(0, 3)) + " and " + (manifests.size() - 3) + " more");
             out.printf("  %-8s  %s %s%s: %s%n", g.priority(), clean(g.name()), clean(g.version()),
                     g.ecosystem() == null ? "" : " (" + g.ecosystem() + ")", String.join(", ", facts));
+            if (!g.fixes().isEmpty()) {
+                out.printf("            fixed versions reported: %s%n",
+                        String.join("; ", g.fixes().stream().map(TextReport::fixText).toList()));
+            }
         }
         out.println();
+    }
+
+    /**
+     * What a scanner reported as the fix, for example {@code Trivy 2.15.0, 2.17.1 (for 2 of 3
+     * findings, none reported for 1)}. The versions are those of different vulnerabilities, so
+     * the line never says that one of them fixes the package.
+     */
+    private static String fixText(PackageGroups.ScannerFix fix) {
+        int total = fix.withFix() + fix.noFixReported() + fix.noInformation();
+        List<String> notes = new ArrayList<>();
+        if (fix.withFix() < total) {
+            notes.add("for " + fix.withFix() + " of " + total + " " + (total == 1 ? "finding" : "findings"));
+        }
+        if (fix.noFixReported() > 0) {
+            notes.add("none reported for " + fix.noFixReported());
+        }
+        String versions = fix.versions().isEmpty() ? "none"
+                : String.join(", ", fix.versions().stream().map(TextReport::clean).toList());
+        return clean(fix.scanner()) + " " + versions + (notes.isEmpty() ? "" : " (" + String.join(", ", notes) + ")");
     }
 
     private static String count(int n, String one, String many) {

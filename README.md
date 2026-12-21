@@ -584,12 +584,13 @@ There is no score of a package of its own.
 ```
 By package (2 packages, 13 findings):
   CRITICAL  com.thoughtworks.xstream:xstream 1.4.5 (maven): 12 findings, 11 vulnerabilities, 2 known exploited, EPSS up to 0.972, pom.xml
+            fixed versions reported: Trivy 1.4.15, 1.4.20 (for 11 of 12 findings, none reported for 1)
   HIGH      org.example:lib 1.0 (maven): 1 finding, 1 vulnerability, pom.xml
 ```
 
 In JSON each group has `ecosystem` (null when not known), `name`, `version`, `priority`,
 `findings`, `vulnerabilities`, `byPriority`, `knownExploited`, `maxEpss` (null when no finding
-has a score, never 0), `manifests`, `scanners` and `fingerprints`, the `fixFirst/v2` fingerprints
+has a score, never 0), `manifests`, `scanners`, `fixedVersions` and `fingerprints`, the `fixFirst/v2` fingerprints
 of its findings, to look them up in `findings`. `manifests` are for reading: the paths are
 cleaned (forward slashes, no `file://`, no leading `./` or `/`), so they can differ from
 `location.uri` and `package.manifest` of the findings, which stay as the scanner wrote them. `packages.schema` is the version of this section
@@ -598,7 +599,32 @@ and is 1.
 The counts are as exact as the data. `vulnerabilities` counts CVE ids, or the rule id of a
 finding with none, so a vulnerability that one scanner reports as a CVE and another as a GHSA id
 counts twice. `knownExploited` counts the CVEs that made a finding's priority rise, not every CVE
-of the finding. Fixed versions are not in this section yet.
+of the finding.
+
+#### Fixed versions
+
+`fixedVersions` has what the scanners reported as the fix, as they reported it. Nothing is
+looked up, and only two scanners say anything: Trivy in the message of a result (`Fixed Version:`)
+and Grype in the description of its rule ("an available fix in versions ..."). OSV-Scanner and
+Checkmarx One name no version. For every scanner that said anything there is an entry:
+
+```json
+"fixedVersions": [
+  {"scanner": "Trivy", "versions": ["1.4.15", "1.4.20"],
+   "findingsWithFix": 11, "noFixReported": 1, "noInformation": 0}
+]
+```
+
+`noFixReported` counts the findings for which the scanner said that there is no fix, and
+`noInformation` those for which it said nothing. They are not the same, so a scanner that only
+ever says nothing has no entry at all: its absence means that it gave no information, not that
+there is no fix. Versions from different scanners are listed apart and are not merged, as they
+can differ.
+
+Every vulnerability has its own fixed versions, so `versions` is all the versions that the
+scanner named for any finding of the package, in the order of their numbers (1.9 before 1.10).
+That order does not say which is newest, and fix-first does not say that one upgrade resolves
+every finding of a package; whether it does is for you to check, with the scanner's own report.
 
 ### SARIF
 

@@ -7,6 +7,11 @@ import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import org.junit.jupiter.api.Test;
 
+import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
+import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
+import io.github.ronkatz72.fixfirst.sarif.SarifParser;
+
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -123,6 +128,86 @@ class PackageGroupsTest {
         assertEquals(1, lib.knownExploited());
         assertEquals(0.7, lib.maxEpss().getAsDouble());
         assertTrue(groups.get(1).maxEpss().isEmpty(), "no EPSS score is not a score of zero");
+    }
+
+    private static RankedFinding trivyFixed(String pkg, String cve, String fixed) {
+        Finding f = new Finding("Trivy", cve, Severity.HIGH, null,
+                "Package: " + pkg + "\nInstalled Version: 1.0\nVulnerability " + cve + "\nFixed Version: " + fixed,
+                new Location("pom.xml", 0), Set.of(), Set.of(cve), false);
+        return new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of());
+    }
+
+    @Test
+    void listsTheFixedVersionsEachScannerReportedSideBySide() {
+        Finding grype = new Finding("grype", "CVE-2024-0001-lib", Severity.HIGH, null,
+                "A high vulnerability in java-archive package: lib, version 1.0 was found at: /pom.xml",
+                new Location("/pom.xml", 0), Set.of(), Set.of("CVE-2024-0001"), false, null,
+                "Version 1.0 is affected with an available fix in versions 1.1");
+
+        PackageGroups.Group g = PackageGroups.of(List.of(
+                trivyFixed("org.example:lib", "CVE-2024-0001", "1.2"),
+                new RankedFinding(grype, Severity.HIGH, null, null, null, null, List.of()))).get(0);
+
+        assertEquals(2, g.fixes().size());
+        assertEquals("Trivy", g.fixes().get(0).scanner());
+        assertEquals(List.of("1.2"), List.copyOf(g.fixes().get(0).versions()));
+        assertEquals("grype", g.fixes().get(1).scanner());
+        assertEquals(List.of("1.1"), List.copyOf(g.fixes().get(1).versions()), "different versions stay different");
+    }
+
+    @Test
+    void collectsTheVersionsOfAllFindingsAndCountsThoseWithoutOne() {
+        PackageGroups.Group g = PackageGroups.of(List.of(
+                trivyFixed("org.example:lib", "CVE-2024-0001", "1.2"),
+                trivyFixed("org.example:lib", "CVE-2024-0002", "1.10"),
+                trivyFixed("org.example:lib", "CVE-2024-0003", ""))).get(0);
+
+        PackageGroups.ScannerFix fix = g.fixes().get(0);
+        assertEquals(List.of("1.2", "1.10"), List.copyOf(fix.versions()));
+        assertEquals(2, fix.withFix());
+        assertEquals(1, fix.noFixReported());
+        assertEquals(0, fix.noInformation());
+    }
+
+    @Test
+    void aScannerThatNamesNoFixIsLeftOutInsteadOfCountingAsNoFix() {
+        PackageGroups.Group g = PackageGroups.of(List.of(
+                trivy("org.example:lib", "1.0", "CVE-2024-0001", Severity.HIGH, "pom.xml"))).get(0);
+
+        assertTrue(g.fixes().isEmpty(), "a Trivy message without a Fixed Version line says nothing");
+    }
+
+    @Test
+    void readsTheFixedVersionsOfTrivyAndGrypeFromTheirOwnOutput() throws Exception {
+        List<Finding> findings = new java.util.ArrayList<>();
+        for (String name : List.of("trivy.sarif", "grype.sarif")) {
+            findings.addAll(new SarifParser().parse(Path.of(
+                    PackageGroupsTest.class.getResource("/sarif/" + name).toURI())));
+        }
+
+        List<PackageGroups.Group> groups = PackageGroups.of(
+                Duplicates.merge(Prioritizer.withoutIntel().rank(findings)));
+
+        PackageGroups.Group log4j = groups.stream()
+                .filter(g -> g.name().equals("org.apache.logging.log4j:log4j-core")).findFirst().orElseThrow();
+        assertEquals("2.14.1", log4j.version());
+        assertEquals(2, log4j.fixes().size(), "Trivy and Grype both said so");
+        assertEquals(List.of("2.15.0"), List.copyOf(log4j.fixes().get(0).versions()));
+        assertEquals(List.of("2.15.0"), List.copyOf(log4j.fixes().get(1).versions()));
+    }
+
+    @Test
+    void namesAMergedPackageByTheReportWithAMavenGroupWhicheverScannerIsShown() {
+        Finding shown = grype("lib", "1.0", "CVE-2024-0001", Severity.HIGH).finding();
+        Finding other = trivy("org.example:lib", "1.0", "CVE-2024-0001", Severity.HIGH, "pom.xml").finding();
+        RankedFinding merged = new RankedFinding(shown, Severity.HIGH, null, null, null, null, List.of(), List.of(other));
+
+        List<PackageGroups.Group> groups = PackageGroups.of(List.of(merged,
+                trivy("org.example:lib", "1.0", "CVE-2024-0002", Severity.HIGH, "pom.xml")));
+
+        assertEquals(1, groups.size());
+        assertEquals("org.example:lib", groups.get(0).name());
+        assertEquals("maven", groups.get(0).ecosystem());
     }
 
     @Test

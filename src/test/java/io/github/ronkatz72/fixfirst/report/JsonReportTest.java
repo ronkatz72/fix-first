@@ -70,6 +70,29 @@ class JsonReportTest {
     }
 
     @Test
+    void namesTheFixedVersionsByScannerWithoutClaimingOneFixesThePackage() throws Exception {
+        Finding fixed = new Finding("Trivy", CVE, Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version: 1.2, 1.1",
+                new Location("pom.xml", 0), Set.of(), Set.of(CVE), false);
+        Finding unfixed = new Finding("Trivy", "CVE-2024-0002", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version:",
+                new Location("pom.xml", 0), Set.of(), Set.of("CVE-2024-0002"), false);
+
+        JsonNode fixes = json(new JsonReport(), List.of(
+                new RankedFinding(fixed, Severity.HIGH, null, null, null, null, List.of()),
+                new RankedFinding(unfixed, Severity.HIGH, null, null, null, null, List.of())), WITH_INTEL)
+                .get("packages").get("groups").get(0).get("fixedVersions");
+
+        assertEquals(1, fixes.size());
+        assertEquals("Trivy", fixes.get(0).get("scanner").asText());
+        assertEquals("1.1", fixes.get(0).get("versions").get(0).asText());
+        assertEquals("1.2", fixes.get(0).get("versions").get(1).asText());
+        assertEquals(1, fixes.get(0).get("findingsWithFix").asInt());
+        assertEquals(1, fixes.get(0).get("noFixReported").asInt());
+        assertEquals(0, fixes.get(0).get("noInformation").asInt());
+    }
+
+    @Test
     void writesAnEmptyPackageSectionWithoutDependencyFindings() throws Exception {
         JsonNode root = json(new JsonReport(), List.of(code("sqli", Severity.HIGH, false)), WITH_INTEL);
 
