@@ -1,11 +1,13 @@
 package io.github.ronkatz72.fixfirst.report;
 
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
+import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * What a report needs besides the findings: the options that shape it and the exploitation
@@ -40,8 +42,25 @@ public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Basel
         this(includeSuppressed, kev, epss, baseline, 0);
     }
 
-    /** The CISA KEV catalog used: its version (may be empty) and how many CVEs it lists. */
-    public record Kev(String version, int cves) {
+    /**
+     * The CISA KEV catalog used: its version (may be empty) and how many CVEs it lists, and the
+     * catalog itself, for the counts of a package, which look at every CVE of a finding.
+     */
+    public record Kev(String version, int cves, KevCatalog catalog) {
+
+        public Kev {
+            Objects.requireNonNull(catalog, "catalog");
+        }
+
+        /** Without the catalog: what it says is used, but no CVE can be looked up. */
+        public Kev(String version, int cves) {
+            this(version, cves, KevCatalog.empty());
+        }
+    }
+
+    /** The catalog to look CVEs up in: the one used, or an empty one. */
+    public KevCatalog kevCatalog() {
+        return kev == null ? KevCatalog.empty() : kev.catalog();
     }
 
     /** The EPSS scores used: their date (may be empty), how many CVEs, and the threshold. */

@@ -264,4 +264,34 @@ class JsonReportTest {
         assertTrue(JsonReport.report(ranked, ReportContext.withoutIntel(false), "").get("fixFirstVersion").isNull(),
                 "null when unknown, as in a dev build");
     }
+
+    private static RankedFinding twoCves() {
+        Finding f = new Finding("Trivy", "CVE-2021-44228", Severity.HIGH, 7.5,
+                "Package: org.example:lib\nInstalled Version: 1.0", new Location("pom.xml", 12), Set.of(),
+                Set.of("CVE-2021-44228", "CVE-2022-22965"), false);
+        return new RankedFinding(f, Severity.CRITICAL,
+                new KevCatalog.Entry("CVE-2021-44228", LocalDate.of(2021, 12, 10), LocalDate.of(2021, 12, 24), true),
+                "CVE-2021-44228", 0.9, 0.99, List.of("in CISA KEV"));
+    }
+
+    @Test
+    void countsEveryKevCveOfAPackageWhenTheCatalogIsAtHand() throws Exception {
+        KevCatalog catalog = KevCatalog.load(java.nio.file.Path.of(
+                JsonReportTest.class.getResource("/intel/kev.json").toURI()));
+        ReportContext context = new ReportContext(false, new ReportContext.Kev("2026.12.08", catalog.size(), catalog),
+                new ReportContext.Epss("2026-12-08", 421025, 0.1));
+
+        JsonNode group = json(new JsonReport(), List.of(twoCves()), context).get("packages").get("groups").get(0);
+
+        assertEquals(2, group.get("vulnerabilities").asInt());
+        assertEquals(2, group.get("knownExploited").asInt());
+    }
+
+    @Test
+    void countsTheCveThatRankedAFindingWhenTheContextHasNoCatalog() throws Exception {
+        JsonNode group = json(new JsonReport(), List.of(twoCves()), WITH_INTEL).get("packages").get("groups").get(0);
+
+        assertEquals(2, group.get("vulnerabilities").asInt());
+        assertEquals(1, group.get("knownExploited").asInt());
+    }
 }

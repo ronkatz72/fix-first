@@ -597,10 +597,16 @@ cleaned (forward slashes, no `file://`, no leading `./` or `/`), so they can dif
 `location.uri` and `package.manifest` of the findings, which stay as the scanner wrote them. `packages.schema` is the version of this section
 and is 1.
 
-The counts are as exact as the data. `vulnerabilities` counts CVE ids, or the rule id of a
-finding with none, so a vulnerability that one scanner reports as a CVE and another as a GHSA id
-counts twice. `knownExploited` counts the CVEs that made a finding's priority rise, not every CVE
-of the finding.
+The counts are as exact as the data. `vulnerabilities` counts every CVE that the reports of the
+package's findings name, or the rule id of a finding with none. Ids that a scanner gives for the
+same vulnerability count once: the GHSA id that OSV-Scanner lists with a CVE (in the rule's
+`deprecatedIds` and in "also known as" in its message), and the GHSA id in the rule id of Grype,
+so a vulnerability that one scanner reports as a CVE and another as a GHSA id is one. Nothing is
+looked up: an alias that no scanner names is not known. A finding that names several CVEs counts
+each of them, and its aliases are not used, because they could belong to any of the CVEs.
+
+`knownExploited` counts the vulnerabilities with a CVE in the KEV catalog given with `--kev`,
+whichever CVE of the finding ranked it. Without `--kev` it is zero.
 
 #### Fixed versions
 

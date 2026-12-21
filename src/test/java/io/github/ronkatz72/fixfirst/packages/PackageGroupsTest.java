@@ -230,4 +230,104 @@ class PackageGroupsTest {
 
         assertEquals(List.of("builds/example/pom.xml", "pom.xml"), List.copyOf(g.manifests()));
     }
+
+    // The vulnerabilities and the known exploited ones of a group, with aliases and every CVE.
+
+    private static final String LOG4SHELL = "CVE-2021-44228";
+    private static final String SPRING4SHELL = "CVE-2022-22965";
+
+    private static KevCatalog kev() throws Exception {
+        return KevCatalog.load(Path.of(PackageGroupsTest.class.getResource("/intel/kev.json").toURI()));
+    }
+
+    /** What OSV-Scanner reports: a CVE, with the GHSA id of the same advisory as an alias. */
+    private static RankedFinding osvWithAlias(String cve, String alias) {
+        Finding f = new Finding("osv-scanner", cve, Severity.HIGH, null,
+                "Package 'org.example:lib@1.0' is vulnerable to '" + cve + "' (also known as '" + alias + "').",
+                new Location("/w/pom.xml", 0), Set.of(), Set.of(cve), false, null, null, Set.of(alias));
+        return new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of());
+    }
+
+    /** What Grype reports without --by-cve: a GHSA id and no CVE. */
+    private static RankedFinding grypeGhsa(String ghsa) {
+        Finding f = new Finding("Grype", "GHSA-" + ghsa.substring(5).toLowerCase() + "-lib", Severity.HIGH, null,
+                "A HIGH vulnerability in java-archive package: lib, version 1.0 was found at: /pom.xml",
+                new Location("/pom.xml", 0), Set.of(), Set.of(), false, null, null, Set.of(ghsa));
+        return new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of());
+    }
+
+    private static RankedFinding withCves(String name, Set<String> cves, Set<String> aliases) {
+        Finding f = new Finding("Trivy", cves.iterator().next(), Severity.HIGH, null,
+                "Package: " + name + "\nInstalled Version: 1.0", new Location("pom.xml", 0), Set.of(), cves, false,
+                null, null, aliases);
+        return new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of());
+    }
+
+    @Test
+    void countsAVulnerabilityOnceWhenOneScannerGivesACveAndAnotherAGhsaId() {
+        PackageGroups.Group g = PackageGroups.of(List.of(
+                osvWithAlias(LOG4SHELL, "GHSA-JFH8-C2JP-5V3Q"), grypeGhsa("GHSA-JFH8-C2JP-5V3Q"))).get(0);
+
+        assertEquals(2, g.findings().size());
+        assertEquals(1, g.vulnerabilities());
+    }
+
+    @Test
+    void keepsTwoVulnerabilitiesApartWhenTheirIdsDifferFromEachOther() {
+        PackageGroups.Group g = PackageGroups.of(List.of(
+                osvWithAlias(LOG4SHELL, "GHSA-JFH8-C2JP-5V3Q"), grypeGhsa("GHSA-599F-7C49-W659"))).get(0);
+
+        assertEquals(2, g.vulnerabilities());
+    }
+
+    @Test
+    void countsAKnownExploitedVulnerabilityOnceWhateverIdsTheScannersGiveIt() throws Exception {
+        PackageGroups.Group g = PackageGroups.of(List.of(
+                osvWithAlias(LOG4SHELL, "GHSA-JFH8-C2JP-5V3Q"), grypeGhsa("GHSA-JFH8-C2JP-5V3Q")), kev()).get(0);
+
+        assertEquals(1, g.vulnerabilities());
+        assertEquals(1, g.knownExploited());
+    }
+
+    @Test
+    void countsEveryCveOfAFindingThatIsInTheCatalogNotOnlyTheOneThatRankedIt() throws Exception {
+        RankedFinding both = withCves("org.example:lib", Set.of(LOG4SHELL, SPRING4SHELL), Set.of());
+
+        PackageGroups.Group g = PackageGroups.of(List.of(both), kev()).get(0);
+
+        assertEquals(1, g.findings().size());
+        assertEquals(2, g.vulnerabilities());
+        assertEquals(2, g.knownExploited());
+    }
+
+    @Test
+    void readsTheCvesOfEveryReportOfAMergedFinding() throws Exception {
+        Finding shown = trivy("org.example:lib", "1.0", LOG4SHELL, Severity.HIGH, "pom.xml").finding();
+        Finding other = withCves("org.example:lib", Set.of(LOG4SHELL, SPRING4SHELL), Set.of()).finding();
+        RankedFinding merged = new RankedFinding(shown, Severity.HIGH, null, null, null, null, List.of(), List.of(other));
+
+        PackageGroups.Group g = PackageGroups.of(List.of(merged), kev()).get(0);
+
+        assertEquals(2, g.vulnerabilities());
+        assertEquals(2, g.knownExploited());
+    }
+
+    @Test
+    void doesNotAttachTheAliasesOfAFindingWithSeveralCvesToOneOfThem() {
+        // The GHSA id could belong to either CVE, so it is not used: the count may be too high,
+        // but one vulnerability does not disappear into another.
+        RankedFinding two = withCves("org.example:lib", Set.of(LOG4SHELL, SPRING4SHELL), Set.of("GHSA-JFH8-C2JP-5V3Q"));
+
+        PackageGroups.Group g = PackageGroups.of(List.of(two, grypeGhsa("GHSA-JFH8-C2JP-5V3Q"))).get(0);
+
+        assertEquals(3, g.vulnerabilities());
+    }
+
+    @Test
+    void countsTheCveThatRankedAFindingWhenThereIsNoCatalog() {
+        PackageGroups.Group g = PackageGroups.of(List.of(
+                exploited(trivy("org.example:lib", "1.0", LOG4SHELL, Severity.HIGH, "pom.xml"), 0.9))).get(0);
+
+        assertEquals(1, g.knownExploited());
+    }
 }

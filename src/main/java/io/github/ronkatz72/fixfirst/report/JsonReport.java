@@ -90,7 +90,7 @@ public final class JsonReport implements ReportFormat {
             putState(node, baseline, r, v2);
             findings.add(node);
         }
-        root.set("packages", packages(active, v2));
+        root.set("packages", packages(active, v2, context.kevCatalog()));
         if (context.includeSuppressed()) {
             ArrayNode list = root.putArray("suppressed");
             for (RankedFinding r : suppressed) {
@@ -228,11 +228,11 @@ public final class JsonReport implements ReportFormat {
      * Dependency findings grouped by package, most urgent first. A group points to its findings
      * by their {@code fixFirst/v2} fingerprint, and does not replace them.
      */
-    private static ObjectNode packages(List<RankedFinding> active, Map<Finding, String> v2) {
+    private static ObjectNode packages(List<RankedFinding> active, Map<Finding, String> v2, KevCatalog kevCatalog) {
         ObjectNode node = NODES.objectNode();
         node.put("schema", PACKAGES_SCHEMA);
         ArrayNode groups = node.putArray("groups");
-        for (PackageGroups.Group g : PackageGroups.of(active)) {
+        for (PackageGroups.Group g : PackageGroups.of(active, kevCatalog)) {
             ObjectNode group = groups.addObject();
             group.put("ecosystem", g.ecosystem());
             group.put("name", g.name());
