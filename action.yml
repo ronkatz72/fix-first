@@ -52,9 +52,9 @@ inputs:
     default: ${{ github.token }}
   summary:
     description: >
-      Show the start of the report (the summary and the first 20 findings) on the workflow
-      run's page, true or false. Works without code scanning, so also in private repositories
-      without a code scanning license.
+      Show the start of the report (the summary, the first 10 packages and the first 20
+      findings) on the workflow run's page, true or false. Works without code scanning, so
+      also in private repositories without a code scanning license.
     default: "true"
 
 outputs:
@@ -202,7 +202,9 @@ runs:
           else
             # A second run for people, in text format, with the data the first run fetched
             # (offline: the same KEV and EPSS files). Options about the report file are left
-            # out; its exit code and warnings were already reported by the first run.
+            # out; its exit code and warnings were already reported by the first run. The page
+            # gets the first 10 packages before the findings, so any --by-package of the
+            # arguments is replaced (the option may be given only once).
             again=()
             skip=0
             previous=""
@@ -215,14 +217,14 @@ runs:
               previous="$arg"
               case "$arg" in
                 --output|--format) skip=1 ;;
-                --output=*|--format=*|--keep-previous) ;;
+                --output=*|--format=*|--keep-previous|--by-package|--by-package=*) ;;
                 *) again+=("$arg") ;;
               esac
             done
             # The jar reads KEV and EPSS from the cache the first run filled, so offline means
             # the same data. If this run fails anyway, the log says why instead of staying silent.
             again_status=0
-            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format text ${again[@]+"${again[@]}"} -- "${files[@]}" \
+            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format text --by-package=10 ${again[@]+"${again[@]}"} -- "${files[@]}" \
               > "$text" 2> "$text.err" || again_status=$?
             if (( again_status != 0 && again_status != 5 )); then
               echo "fix-first: no summary on the run's page; the text report failed (exit $again_status):"

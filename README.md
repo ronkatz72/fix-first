@@ -257,7 +257,7 @@ Options:
 | `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. This happens only once the new report has been written; if it then cannot be moved into place, the previous one is moved back, and standard error says where it is. |
 | `--baseline FILE` | Compare with the JSON report of an earlier run. See [comparing with a baseline](#comparing-with-a-baseline). |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
-| `--by-package` | Add a "By package" section to the text report, before the findings, that groups dependency findings by package. See [grouping by package](#grouping-by-package). The JSON report always has this. |
+| `--by-package[=N]` | Add a "By package" section to the text report, before the findings, that groups dependency findings by package. With `=N` it lists only the first `N` packages and says how many more there are. The value goes after an equals sign, as `--by-package 10` would read `10` as a file. See [grouping by package](#grouping-by-package). The JSON report always has all of them. |
 | `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above: `critical`, `high`, `medium`, `low` or `info`. The priority is fix-first's, so a HIGH finding that is in KEV counts as critical. Suppressed findings do not count. The report is written first, and the reason goes to standard error, so the report is the same with or without this option. See [failing a build](#failing-a-build). |
 | `--fail-on-new LEVEL` | With `--baseline`: exit with 5 if a `new` finding has a priority of `LEVEL` or above. Without `--baseline` it is a usage error, because nothing could be new. See [failing a build](#failing-a-build). |
 | `--fail-on-raised LEVEL` | With `--baseline`: exit with 5 if a `disclosed` or `raised` finding has a priority of `LEVEL` or above. |
@@ -333,7 +333,7 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
 | `version` | the action's release | Release to download. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
-| `summary` | `true` | Show the start of the report, its summary and first 20 findings, on the workflow run's page. This needs no code scanning, so it also works in private repositories without a code scanning license. Scanner messages go into a code block, so they cannot add links or images to the page. `false` turns it off. |
+| `summary` | `true` | Show the start of the report, its summary, first 10 packages and first 20 findings, on the workflow run's page. The packages come before the findings, as the report lists them with `--by-package=10`; an `args` with `--by-package` is replaced for the page. This needs no code scanning, so it also works in private repositories without a code scanning license. Scanner messages go into a code block, so they cannot add links or images to the page. `false` turns it off. |
 
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
@@ -565,8 +565,8 @@ jq -r '.findings[] | select(.kev) | "\(.kev.dueDate)  \(.cves[0])  \(.location.u
 
 A dependency is usually fixed by upgrading a package, not by fixing one CVE at a time, so the
 JSON report has a `packages` section that groups the dependency findings by package, and the
-text report has the same with `--by-package`. It does not change the order of the findings,
-their priority or their fingerprints.
+text report has the same with `--by-package`, or `--by-package=10` for the first ten. It does
+not change the order of the findings, their priority or their fingerprints.
 
 A group is an ecosystem, a package name and an installed version. The same package in several
 manifests is one group that lists all of them. Packages that differ in version, or in Maven

@@ -77,11 +77,11 @@ public final class TextReport implements ReportFormat {
     /** @param version fix-first's version for the summary, or empty when unknown (a dev build) */
     static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
                       String intelSummary, String version) {
-        print(ranked, out, includeSuppressed, intelSummary, version, null, false);
+        print(ranked, out, includeSuppressed, intelSummary, version, null, 0);
     }
 
     private static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
-                              String intelSummary, String version, Baseline baseline, boolean byPackage) {
+                              String intelSummary, String version, Baseline baseline, int byPackage) {
         List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
         List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
 
@@ -136,8 +136,8 @@ public final class TextReport implements ReportFormat {
         }
         out.println();
 
-        if (byPackage) {
-            printPackages(out, active);
+        if (byPackage > 0) {
+            printPackages(out, active, byPackage);
         }
 
         int rank = 1;
@@ -164,7 +164,7 @@ public final class TextReport implements ReportFormat {
      * counts the findings of the report by lines like that. Names come from the scanners, so
      * they are cleaned like every other text of a scanner.
      */
-    private static void printPackages(PrintStream out, List<RankedFinding> active) {
+    private static void printPackages(PrintStream out, List<RankedFinding> active, int limit) {
         List<PackageGroups.Group> groups = PackageGroups.of(active);
         if (groups.isEmpty()) {
             return;
@@ -172,7 +172,7 @@ public final class TextReport implements ReportFormat {
         int findings = groups.stream().mapToInt(g -> g.findings().size()).sum();
         out.printf("By package (%d %s, %d %s):%n", groups.size(), groups.size() == 1 ? "package" : "packages",
                 findings, findings == 1 ? "finding" : "findings");
-        for (PackageGroups.Group g : groups) {
+        for (PackageGroups.Group g : groups.subList(0, Math.min(limit, groups.size()))) {
             List<String> facts = new ArrayList<>();
             facts.add(count(g.findings().size(), "finding", "findings"));
             facts.add(count(g.vulnerabilities(), "vulnerability", "vulnerabilities"));
@@ -191,6 +191,12 @@ public final class TextReport implements ReportFormat {
                 out.printf("            fixed versions reported: %s%n",
                         String.join("; ", g.fixes().stream().map(TextReport::fixText).toList()));
             }
+        }
+        if (groups.size() > limit) {
+            int more = groups.size() - limit;
+            // Not a number and a priority, like a finding: the action counts those.
+            out.printf("  and %d more %s, all of them are in the JSON report%n", more,
+                    more == 1 ? "package" : "packages");
         }
         out.println();
     }

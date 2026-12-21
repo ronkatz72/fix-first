@@ -15,19 +15,29 @@ import java.util.Locale;
  * @param kev               the KEV catalog used, or null when none was given
  * @param epss              the EPSS scores used, or null when none were given
  * @param baseline          the earlier report to compare with, or null for no comparison
- * @param byPackage         add the section that groups dependency findings by package to the
- *                          text report (the JSON report always has it)
+ * @param byPackage         how many packages the text report lists in its section that groups
+ *                          dependency findings by package: 0 for no section, or at most
+ *                          {@link #ALL_PACKAGES}. The JSON report always has all of them.
  */
-public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, boolean byPackage) {
+public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage) {
+
+    /** For {@code byPackage}: every package. */
+    public static final int ALL_PACKAGES = Integer.MAX_VALUE;
+
+    public ReportContext {
+        if (byPackage < 0) {
+            throw new IllegalArgumentException("byPackage must not be negative, was " + byPackage);
+        }
+    }
 
     /** A run that is not compared with an earlier one. */
     public ReportContext(boolean includeSuppressed, Kev kev, Epss epss) {
-        this(includeSuppressed, kev, epss, null, false);
+        this(includeSuppressed, kev, epss, null, 0);
     }
 
     /** A run without the package section in the text report. */
     public ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline) {
-        this(includeSuppressed, kev, epss, baseline, false);
+        this(includeSuppressed, kev, epss, baseline, 0);
     }
 
     /** The CISA KEV catalog used: its version (may be empty) and how many CVEs it lists. */

@@ -38,6 +38,33 @@ class FixFirstTest {
     }
 
     @Test
+    void byPackageListsAllPackagesAndWithANumberOnlyTheFirst() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--by-package", fixture("trivy.sarif")));
+        String all = out.toString(StandardCharsets.UTF_8);
+        assertTrue(all.contains("By package (3 packages, 3 findings):"), all);
+        assertFalse(all.contains(" more package"), all);
+
+        out.reset();
+        assertEquals(FixFirst.EXIT_OK, run("--by-package=2", fixture("trivy.sarif")));
+        String two = out.toString(StandardCharsets.UTF_8);
+        assertTrue(two.contains("By package (3 packages, 3 findings):"), two);
+        assertTrue(two.contains("  and 1 more package, all of them are in the JSON report"), two);
+    }
+
+    @Test
+    void byPackageNeedsAWholeNumberOfAtLeastOneAndIsGivenOnce() throws Exception {
+        for (String bad : new String[] {"--by-package=0", "--by-package=-1", "--by-package=ten", "--by-package=",
+                "--by-package=2.5"}) {
+            err.reset();
+            assertEquals(FixFirst.EXIT_USAGE, run(bad, fixture("trivy.sarif")), bad);
+            assertTrue(err.toString(StandardCharsets.UTF_8).contains("--by-package=N needs a whole number"), bad);
+        }
+        err.reset();
+        assertEquals(FixFirst.EXIT_USAGE, run("--by-package", "--by-package=3", fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("--by-package given more than once"));
+    }
+
+    @Test
     void noArgumentsPrintsUsage() {
         assertEquals(FixFirst.EXIT_USAGE, run());
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("Usage"));

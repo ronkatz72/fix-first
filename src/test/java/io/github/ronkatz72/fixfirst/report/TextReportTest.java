@@ -231,6 +231,10 @@ class TextReportTest {
     }
 
     private static String renderByPackage(boolean byPackage, RankedFinding... findings) throws Exception {
+        return renderByPackage(byPackage ? ReportContext.ALL_PACKAGES : 0, findings);
+    }
+
+    private static String renderByPackage(int byPackage, RankedFinding... findings) throws Exception {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         new TextReport().write(List.of(findings),
                 new ReportContext(false, null, null, null, byPackage), new PrintStream(buffer, true, StandardCharsets.UTF_8));
@@ -263,6 +267,36 @@ class TextReportTest {
                 new RankedFinding(b, Severity.HIGH, null, null, null, null, List.of()));
 
         assertTrue(out.contains("            fixed versions reported: Trivy 1.2 (for 1 of 2 findings, none reported for 1)"), out);
+    }
+
+    @Test
+    void listsOnlyTheFirstPackagesWhenALimitIsGiven() throws Exception {
+        String out = renderByPackage(2,
+                dependency("CVE-2024-0001", "org.example:a", Severity.CRITICAL),
+                dependency("CVE-2024-0002", "org.example:b", Severity.HIGH),
+                dependency("CVE-2024-0003", "org.example:c", Severity.LOW));
+
+        assertTrue(out.contains("By package (3 packages, 3 findings):"), "the counts are of all: " + out);
+        assertTrue(out.contains("org.example:a 1.0") && out.contains("org.example:b 1.0"), out);
+        assertFalse(out.contains("org.example:c 1.0"), out);
+        assertTrue(out.contains("  and 1 more package, all of them are in the JSON report"), out);
+    }
+
+    @Test
+    void saysNothingAboutMorePackagesWhenTheLimitIsEnough() throws Exception {
+        String out = renderByPackage(3, dependency("CVE-2024-0001", "org.example:a", Severity.HIGH));
+
+        assertFalse(out.contains(" more package"), out);
+    }
+
+    @Test
+    void theLineAboutMorePackagesIsNotCountedAsAFindingByTheAction() throws Exception {
+        String out = renderByPackage(1,
+                dependency("CVE-2024-0001", "org.example:a", Severity.HIGH),
+                dependency("CVE-2024-0002", "org.example:b", Severity.HIGH));
+
+        assertEquals(2, out.lines().filter(l -> l.matches("\\s*\\d+\\.\\s+[A-Z]+.*")).count(),
+                "the two findings only: " + out);
     }
 
     @Test
