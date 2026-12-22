@@ -648,6 +648,10 @@ action, instead of uploading each scanner's file:
   the same band, otherwise the middle of the band is used (9.5, 8.0, 5.5, 2.0).
 - **One rule per priority.** GitHub reads the severity from the rule, so when findings of the
   same rule end up with different priorities, the rule is split: `sqli/high`, `sqli/medium`.
+- **One rule per scanner.** GitHub also shows the rule's help text, which names the scanner.
+  When two scanners use the same rule id (Trivy and OSV-Scanner both use the CVE) and their
+  reports were not merged, each scanner gets its own rule: `Trivy/CVE-2023-34062`,
+  `osv-scanner/CVE-2023-34062`. A rule id that only one scanner uses stays as the scanner wrote it.
 - **Stable identity.** Each result has a `fixFirst/v2` fingerprint: for a dependency, the
   CVEs, package, version and manifest file name; otherwise the tool, rule and file, plus the
   scanner's own identity or the message, but not the line (see [JSON](#json)). The same
