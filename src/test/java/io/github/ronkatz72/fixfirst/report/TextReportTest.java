@@ -30,6 +30,11 @@ class TextReportTest {
                 "message for " + ruleId, new Location("a.java", 1), Set.of(), Set.of(), suppressed);
     }
 
+    /** Whole lines, as the line separator is \r\n on Windows and a test must not depend on it. */
+    private static boolean hasLine(String out, String line) {
+        return out.lines().anyMatch(line::equals);
+    }
+
     private static String render(List<Finding> findings, boolean includeSuppressed) {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         TextReport.print(findings, new PrintStream(buffer, true, StandardCharsets.UTF_8), includeSuppressed);
@@ -373,7 +378,7 @@ class TextReportTest {
     void doesNotExplainTheCountsOfScannersWhenNothingWasMerged() {
         String out = render(List.of(finding("a", Severity.HIGH, -1), finding("b", Severity.LOW, -1)), false);
 
-        assertTrue(out.contains("Reported by scanner: Test 2\n"), out);
+        assertTrue(hasLine(out, "Reported by scanner: Test 2"), out);
     }
 
     @Test
@@ -383,7 +388,7 @@ class TextReportTest {
 
         String out = render(List.of(finding("r1", Severity.HIGH, -1), quiet), false);
 
-        assertTrue(out.contains("Reported by scanner: Test 1\n"), out);
+        assertTrue(hasLine(out, "Reported by scanner: Test 1"), out);
         assertFalse(out.contains("Quiet"), out);
     }
 
@@ -394,7 +399,7 @@ class TextReportTest {
 
         String out = render(List.of(hostile), false);
 
-        assertTrue(out.contains("Reported by scanner: Evil[31mTool 1\n"), out);
+        assertTrue(hasLine(out, "Reported by scanner: Evil[31mTool 1"), out);
         assertFalse(out.contains("\u001b"), "no escape character in the report");
     }
 }
