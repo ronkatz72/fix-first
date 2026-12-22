@@ -344,7 +344,7 @@ public final class SarifParser {
         JsonNode full = result.path("fingerprints");
         if (full.isObject()) {
             List<String> entries = new ArrayList<>();
-            full.fields().forEachRemaining(e -> {
+            full.properties().forEach(e -> {
                 String value = text(e.getValue(), null);
                 if (value != null && value.length() <= MAX_FINGERPRINT_LENGTH
                         && e.getKey().length() <= MAX_FINGERPRINT_LENGTH) {
