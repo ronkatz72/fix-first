@@ -117,7 +117,8 @@ public final class SarifReport implements ReportFormat {
      * different ones:
      * <ul>
      *   <li>When more than one scanner uses the same rule id (Trivy and OSV-Scanner both use the
-     *       CVE), each gets its own rule, {@code osv-scanner/CVE-2023-34062}, so the help names
+     *       CVE), each gets its own rule, {@code osv-scanner/CVE-2023-34062}, with whitespace in
+     *       the scanner's name written as a dash, so the help names
      *       the scanner that found the alert. Which scanner comes first does not matter.</li>
      *   <li>When the results of one scanner's rule end up with different priorities, the rule is
      *       split again by priority, {@code sqli/high}.</li>
@@ -133,7 +134,7 @@ public final class SarifReport implements ReportFormat {
         for (RankedFinding r : shown) {
             String id = scannerRuleId(r);
             if (scanners.get(id).size() > 1) {
-                id = r.finding().tool() + "/" + id;
+                id = scannerPart(r.finding().tool()) + "/" + id;
             }
             perScanner.add(id);
             priorities.computeIfAbsent(id, k -> new HashSet<>()).add(r.priority());
@@ -144,6 +145,11 @@ public final class SarifReport implements ReportFormat {
             ids.add(priorities.get(id).size() > 1 ? id + "/" + JsonReport.name(shown.get(i).priority()) : id);
         }
         return ids;
+    }
+
+    /** The scanner's name as part of a rule id: a name like "Semgrep OSS" has no whitespace in an id. */
+    private static String scannerPart(String tool) {
+        return tool.strip().replaceAll("\\s+", "-");
     }
 
     private static String scannerRuleId(RankedFinding r) {

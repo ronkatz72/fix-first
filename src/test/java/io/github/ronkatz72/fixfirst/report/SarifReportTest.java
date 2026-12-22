@@ -268,6 +268,17 @@ class SarifReportTest {
                 "osv-scanner/CVE-2023-34062"), ids);
     }
 
+    @Test
+    void writesWhitespaceInAScannersNameAsADashInTheRuleId() throws Exception {
+        RankedFinding a = sharedCve("Semgrep OSS", Set.of(), Severity.MEDIUM, 5.3);
+        RankedFinding b = sharedCve("Trivy", Set.of(), Severity.MEDIUM, 5.3);
+
+        JsonNode rules = run(List.of(a, b), false).get("tool").get("driver").get("rules");
+
+        assertEquals("Semgrep-OSS/CVE-2023-34062", rules.get(0).get("id").asText());
+        assertTrue(rules.get(0).get("help").get("text").asText().startsWith("Rule CVE-2023-34062 of Semgrep OSS,"));
+    }
+
     private static RankedFinding sharedCve(String tool, Set<String> cwes, Severity severity, double score) {
         String cve = "CVE-2023-34062";
         Finding f = new Finding(tool, cve, severity, score,
