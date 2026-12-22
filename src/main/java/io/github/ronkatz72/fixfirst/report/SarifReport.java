@@ -13,8 +13,9 @@ import java.io.OutputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -71,17 +72,10 @@ public final class SarifReport implements ReportFormat {
                 .filter(r -> context.includeSuppressed() || !r.finding().suppressed())
                 .toList();
 
-        // Rule ids: the scanner's, split by priority when its findings differ in priority.
-        Map<String, Set<Severity>> priorities = new LinkedHashMap<>();
-        for (RankedFinding r : shown) {
-            priorities.computeIfAbsent(r.finding().ruleId(), k -> new LinkedHashSet<>()).add(r.priority());
-        }
-        // Every result of each rule: two scanners can use the same rule id (a CVE, say), and the
-        // rule's tags must cover all its results, not just the first one's.
+        List<String> ruleIds = ruleIds(shown);
         Map<String, List<RankedFinding>> byRule = new LinkedHashMap<>();
-        for (RankedFinding r : shown) {
-            String ruleId = ruleId(r, priorities.get(r.finding().ruleId()).size() > 1);
-            byRule.computeIfAbsent(ruleId, k -> new ArrayList<>()).add(r);
+        for (int i = 0; i < shown.size(); i++) {
+            byRule.computeIfAbsent(ruleIds.get(i), k -> new ArrayList<>()).add(shown.get(i));
         }
         Map<String, Integer> ruleIndex = new LinkedHashMap<>();
         ArrayNode rules = NODES.arrayNode();
@@ -91,9 +85,9 @@ public final class SarifReport implements ReportFormat {
         });
         ArrayNode results = NODES.arrayNode();
         Map<Finding, String> v2 = JsonReport.fingerprintsV2(ranked);
-        for (RankedFinding r : shown) {
-            String ruleId = ruleId(r, priorities.get(r.finding().ruleId()).size() > 1);
-            results.add(result(r, ruleId, ruleIndex.get(ruleId), v2));
+        for (int i = 0; i < shown.size(); i++) {
+            String ruleId = ruleIds.get(i);
+            results.add(result(shown.get(i), ruleId, ruleIndex.get(ruleId), v2));
         }
 
         ObjectNode root = NODES.objectNode();
@@ -117,9 +111,49 @@ public final class SarifReport implements ReportFormat {
         return root;
     }
 
-    private static String ruleId(RankedFinding r, boolean split) {
-        String id = r.finding().ruleId().isEmpty() ? "unknown" : r.finding().ruleId();
-        return split ? id + "/" + JsonReport.name(r.priority()) : id;
+    /**
+     * The SARIF rule id of each result, in the order of {@code shown}. Code scanning reads the
+     * help text and the severity from the rule, so a rule must not mix results that need
+     * different ones:
+     * <ul>
+     *   <li>When more than one scanner uses the same rule id (Trivy and OSV-Scanner both use the
+     *       CVE), each gets its own rule, {@code osv-scanner/CVE-2023-34062}, with whitespace in
+     *       the scanner's name written as a dash, so the help names
+     *       the scanner that found the alert. Which scanner comes first does not matter.</li>
+     *   <li>When the results of one scanner's rule end up with different priorities, the rule is
+     *       split again by priority, {@code sqli/high}.</li>
+     * </ul>
+     */
+    private static List<String> ruleIds(List<RankedFinding> shown) {
+        Map<String, Set<String>> scanners = new HashMap<>();
+        for (RankedFinding r : shown) {
+            scanners.computeIfAbsent(scannerRuleId(r), k -> new HashSet<>()).add(r.finding().tool());
+        }
+        List<String> perScanner = new ArrayList<>();
+        Map<String, Set<Severity>> priorities = new HashMap<>();
+        for (RankedFinding r : shown) {
+            String id = scannerRuleId(r);
+            if (scanners.get(id).size() > 1) {
+                id = scannerPart(r.finding().tool()) + "/" + id;
+            }
+            perScanner.add(id);
+            priorities.computeIfAbsent(id, k -> new HashSet<>()).add(r.priority());
+        }
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < shown.size(); i++) {
+            String id = perScanner.get(i);
+            ids.add(priorities.get(id).size() > 1 ? id + "/" + JsonReport.name(shown.get(i).priority()) : id);
+        }
+        return ids;
+    }
+
+    /** The scanner's name as part of a rule id: a name like "Semgrep OSS" has no whitespace in an id. */
+    private static String scannerPart(String tool) {
+        return tool.strip().replaceAll("\\s+", "-");
+    }
+
+    private static String scannerRuleId(RankedFinding r) {
+        return r.finding().ruleId().isEmpty() ? "unknown" : r.finding().ruleId();
     }
 
     /**

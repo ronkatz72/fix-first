@@ -207,27 +207,93 @@ class SarifReportTest {
 
     /**
      * Two scanners report the same CVE for different versions, so the reports are not merged but
-     * share the rule id. The rule's tags cover both results, whichever comes first.
+     * share the scanner's rule id. Each scanner gets its own rule, so a rule's tags, help and
+     * severity describe only its own results, whichever scanner comes first.
      */
     @Test
-    void aRuleSharedByTwoScannersIsTaggedForAllItsResults() throws Exception {
-        String cve = "CVE-2023-34062";
-        Finding trivy = new Finding("Trivy", cve, Severity.MEDIUM, 5.3,
-                "Package: io.projectreactor.netty:reactor-netty-http\nInstalled Version: 1.1.12",
-                new Location("pom.xml", 1), Set.of(), Set.of(cve), false);
-        Finding osv = new Finding("osv-scanner", cve, Severity.MEDIUM, 5.3,
-                "Package 'io.projectreactor.netty:reactor-netty-http@1.1.11' is vulnerable",
-                new Location("pom.xml", 0), Set.of("CWE-22"), Set.of(cve), false);
-        RankedFinding t = new RankedFinding(trivy, Severity.MEDIUM, null, null, null, null, List.of());
-        RankedFinding o = new RankedFinding(osv, Severity.MEDIUM, null, null, null, null, List.of());
-        String expected = "[\"security\",\"external/cwe/cwe-22\",\"owasp/A01:2025\",\"owasp/A03:2025\"]";
+    void eachScannerGetsItsOwnRuleWhenTwoScannersUseTheSameRuleId() throws Exception {
+        RankedFinding t = sharedCve("Trivy", Set.of(), Severity.MEDIUM, 5.3);
+        RankedFinding o = sharedCve("osv-scanner", Set.of("CWE-22"), Severity.MEDIUM, 5.3);
         for (List<RankedFinding> order : List.of(List.of(t, o), List.of(o, t))) {
             JsonNode run = run(order, false);
             JsonNode rules = run.get("tool").get("driver").get("rules");
-            assertEquals(1, rules.size());
-            assertEquals(expected, rules.get(0).get("properties").get("tags").toString());
-            assertEquals(0, run.get("results").get(1).get("ruleIndex").asInt());
+            assertEquals(2, rules.size());
+            JsonNode trivyRule = ruleNamed(rules, "Trivy/CVE-2023-34062");
+            JsonNode osvRule = ruleNamed(rules, "osv-scanner/CVE-2023-34062");
+            assertEquals("[\"security\",\"owasp/A03:2025\"]", trivyRule.get("properties").get("tags").toString());
+            assertEquals("[\"security\",\"external/cwe/cwe-22\",\"owasp/A01:2025\",\"owasp/A03:2025\"]",
+                    osvRule.get("properties").get("tags").toString());
+            assertTrue(trivyRule.get("help").get("text").asText().startsWith("Rule CVE-2023-34062 of Trivy,"));
+            assertTrue(osvRule.get("help").get("text").asText().startsWith("Rule CVE-2023-34062 of osv-scanner,"));
+            for (JsonNode result : run.get("results")) {
+                String tool = result.get("message").get("text").asText().contains("Found by osv-scanner")
+                        ? "osv-scanner" : "Trivy";
+                assertEquals(tool + "/CVE-2023-34062", result.get("ruleId").asText());
+                assertEquals(rules.get(result.get("ruleIndex").asInt()).get("id").asText(),
+                        result.get("ruleId").asText());
+            }
         }
+    }
+
+    @Test
+    void eachScannerKeepsItsOwnSecuritySeverityWhenTheyShareARuleId() throws Exception {
+        RankedFinding t = sharedCve("Trivy", Set.of(), Severity.CRITICAL, 9.8);
+        RankedFinding o = sharedCve("osv-scanner", Set.of(), Severity.LOW, 3.1);
+
+        JsonNode rules = run(List.of(t, o), false).get("tool").get("driver").get("rules");
+
+        assertEquals("9.8", ruleNamed(rules, "Trivy/CVE-2023-34062").get("properties").get("security-severity").asText());
+        assertEquals("3.1", ruleNamed(rules, "osv-scanner/CVE-2023-34062").get("properties").get("security-severity").asText());
+    }
+
+    @Test
+    void aRuleUsedByOneScannerKeepsItsPlainId() throws Exception {
+        JsonNode run = run(List.of(sharedCve("Trivy", Set.of(), Severity.MEDIUM, 5.3)), false);
+
+        assertEquals("CVE-2023-34062", run.get("tool").get("driver").get("rules").get(0).get("id").asText());
+        assertEquals("CVE-2023-34062", run.get("results").get(0).get("ruleId").asText());
+    }
+
+    @Test
+    void aScannersRuleIsStillSplitByPriorityWhenTwoScannersShareTheRuleId() throws Exception {
+        RankedFinding high = sharedCve("Trivy", Set.of(), Severity.HIGH, 8.0);
+        RankedFinding medium = sharedCve("Trivy", Set.of(), Severity.MEDIUM, 5.0);
+        RankedFinding other = sharedCve("osv-scanner", Set.of(), Severity.HIGH, 8.0);
+
+        JsonNode rules = run(List.of(high, medium, other), false).get("tool").get("driver").get("rules");
+
+        List<String> ids = new ArrayList<>();
+        rules.forEach(rule -> ids.add(rule.get("id").asText()));
+        assertEquals(List.of("Trivy/CVE-2023-34062/high", "Trivy/CVE-2023-34062/medium",
+                "osv-scanner/CVE-2023-34062"), ids);
+    }
+
+    @Test
+    void writesWhitespaceInAScannersNameAsADashInTheRuleId() throws Exception {
+        RankedFinding a = sharedCve("Semgrep OSS", Set.of(), Severity.MEDIUM, 5.3);
+        RankedFinding b = sharedCve("Trivy", Set.of(), Severity.MEDIUM, 5.3);
+
+        JsonNode rules = run(List.of(a, b), false).get("tool").get("driver").get("rules");
+
+        assertEquals("Semgrep-OSS/CVE-2023-34062", rules.get(0).get("id").asText());
+        assertTrue(rules.get(0).get("help").get("text").asText().startsWith("Rule CVE-2023-34062 of Semgrep OSS,"));
+    }
+
+    private static RankedFinding sharedCve(String tool, Set<String> cwes, Severity severity, double score) {
+        String cve = "CVE-2023-34062";
+        Finding f = new Finding(tool, cve, severity, score,
+                "Package: io.projectreactor.netty:reactor-netty-http\nInstalled Version: 1.1.12",
+                new Location("pom.xml", 1), cwes, Set.of(cve), false);
+        return new RankedFinding(f, severity, null, null, null, null, List.of());
+    }
+
+    private static JsonNode ruleNamed(JsonNode rules, String id) {
+        for (JsonNode rule : rules) {
+            if (rule.get("id").asText().equals(id)) {
+                return rule;
+            }
+        }
+        throw new AssertionError("no rule " + id + " in " + rules);
     }
 
     /**
