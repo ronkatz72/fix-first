@@ -275,6 +275,25 @@ class TextReportTest {
     }
 
     @Test
+    void saysThatAFixedVersionWasNotCheckedItselfWhenAPackageShowsFixes() throws Exception {
+        Finding a = new Finding("Trivy", "CVE-2024-0001", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version: 1.2",
+                new Location("pom.xml", 0), Set.of(), Set.of("CVE-2024-0001"), false);
+
+        String out = renderByPackage(true, new RankedFinding(a, Severity.HIGH, null, null, null, null, List.of()));
+
+        assertTrue(hasLine(out, "  A fixed version closes what the scanners found in the installed one."
+                + " No scanner checked the fixed version itself, so scan again after upgrading."), out);
+    }
+
+    @Test
+    void doesNotMentionFixedVersionsWhenNoPackageShowsAny() throws Exception {
+        String out = renderByPackage(true, dependency("CVE-2024-0001", "org.example:a", Severity.HIGH));
+
+        assertFalse(out.contains("fixed version"), out);
+    }
+
+    @Test
     void listsOnlyTheFirstPackagesWhenALimitIsGiven() throws Exception {
         String out = renderByPackage(2,
                 dependency("CVE-2024-0001", "org.example:a", Severity.CRITICAL),

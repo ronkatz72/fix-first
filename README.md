@@ -587,6 +587,7 @@ By package (2 packages, 13 findings):
   CRITICAL  com.thoughtworks.xstream:xstream 1.4.5 (maven): 12 findings, 11 vulnerabilities, 2 known exploited, EPSS up to 0.972, pom.xml
             fixed versions reported: Trivy 1.4.15, 1.4.20 (for 11 of 12 findings, none reported for 1)
   HIGH      org.example:lib 1.0 (maven): 1 finding, 1 vulnerability, pom.xml
+  A fixed version closes what the scanners found in the installed one. No scanner checked the fixed version itself, so scan again after upgrading.
 ```
 
 In JSON each group has `ecosystem` (null when not known), `name`, `version`, `priority`,
@@ -632,6 +633,13 @@ Every vulnerability has its own fixed versions, so `versions` is all the version
 scanner named for any finding of the package, in the order of their numbers (1.9 before 1.10).
 That order does not say which is newest, and fix-first does not say that one upgrade resolves
 every finding of a package; whether it does is for you to check, with the scanner's own report.
+
+A fixed version is necessary, not sufficient. The scanners looked at the version that is
+installed, so a fixed version closes what they found in it and nothing is known about the fixed
+version itself: a release that fixes one vulnerability can have another. (log4j-core 2.15.0
+fixed Log4Shell and had a vulnerability of its own, fixed in 2.16.0.) The text report says so
+under the packages whenever it shows a fixed version. After an upgrade, run the scanners and
+fix-first again; with a `--baseline`, anything new in the upgraded package is shown as new.
 
 ### SARIF
 

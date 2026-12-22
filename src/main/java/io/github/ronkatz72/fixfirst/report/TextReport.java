@@ -183,7 +183,8 @@ public final class TextReport implements ReportFormat {
         int findings = groups.stream().mapToInt(g -> g.findings().size()).sum();
         out.printf("By package (%d %s, %d %s):%n", groups.size(), groups.size() == 1 ? "package" : "packages",
                 findings, findings == 1 ? "finding" : "findings");
-        for (PackageGroups.Group g : groups.subList(0, Math.min(limit, groups.size()))) {
+        List<PackageGroups.Group> shown = groups.subList(0, Math.min(limit, groups.size()));
+        for (PackageGroups.Group g : shown) {
             List<String> facts = new ArrayList<>();
             facts.add(count(g.findings().size(), "finding", "findings"));
             facts.add(count(g.vulnerabilities(), "vulnerability", "vulnerabilities"));
@@ -208,6 +209,13 @@ public final class TextReport implements ReportFormat {
             // Not a number and a priority, like a finding: the action counts those.
             out.printf("  and %d more %s, all of them are in the JSON report%n", more,
                     more == 1 ? "package" : "packages");
+        }
+        if (shown.stream().anyMatch(g -> !g.fixes().isEmpty())) {
+            // The scanners looked at the installed version only. A fixed version can have a
+            // vulnerability of its own (log4j 2.15.0 had one), so say what the line does not.
+            // Not a number and a priority either: the action counts those.
+            out.println("  A fixed version closes what the scanners found in the installed one."
+                    + " No scanner checked the fixed version itself, so scan again after upgrading.");
         }
         out.println();
     }
