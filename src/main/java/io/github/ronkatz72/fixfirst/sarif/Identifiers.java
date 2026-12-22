@@ -20,7 +20,30 @@ final class Identifiers {
     private static final Pattern CWE = Pattern.compile("\\bcwe[-/](\\d{1,5})\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern CVE = Pattern.compile("\\bcve-(\\d{4})-(\\d{4,7})\\b", Pattern.CASE_INSENSITIVE);
 
+    /** GitHub advisory ids: three groups of four characters from a fixed alphabet. */
+    private static final Pattern GHSA = Pattern.compile("\\bghsa(?:-[2-9cfghjmpqrvwx]{4}){3}\\b",
+            Pattern.CASE_INSENSITIVE);
+
     private Identifiers() {
+    }
+
+    /**
+     * GitHub advisory ids, upper case. Grype names a vulnerability by one when it is run without
+     * {@code --by-cve}, with the package after it ({@code GHSA-jfh8-c2jp-5v3q-log4j-core}), and
+     * the id is found inside that.
+     */
+    static Set<String> advisories(Iterable<String> texts) {
+        Set<String> found = new TreeSet<>();
+        for (String text : texts) {
+            if (text == null) {
+                continue;
+            }
+            Matcher m = GHSA.matcher(text);
+            while (m.find()) {
+                found.add(m.group().toUpperCase(Locale.ROOT));
+            }
+        }
+        return found;
     }
 
     static Set<String> cwes(Iterable<String> texts) {

@@ -24,6 +24,10 @@ import java.util.Set;
  * @param ruleDescription  the text of the rule's {@code fullDescription}, or {@code null} when it has
  *                         none or it is long. Grype says there which versions fix a vulnerability. It
  *                         is not part of any fingerprint.
+ * @param aliases          other identifiers that the scanner gives for the same vulnerability, such
+ *                         as the GHSA id of a CVE, normalized to upper case. They come from what
+ *                         names the finding, not from free text. Empty when it gave none. Not part
+ *                         of any fingerprint.
  */
 public record Finding(
         String tool,
@@ -36,7 +40,16 @@ public record Finding(
         Set<String> cves,
         boolean suppressed,
         String scannerFingerprint,
-        String ruleDescription) {
+        String ruleDescription,
+        Set<String> aliases) {
+
+    /** A finding without aliases. */
+    public Finding(String tool, String ruleId, Severity severity, Double securitySeverity, String message,
+                   Location location, Set<String> cwes, Set<String> cves, boolean suppressed,
+                   String scannerFingerprint, String ruleDescription) {
+        this(tool, ruleId, severity, securitySeverity, message, location, cwes, cves, suppressed,
+                scannerFingerprint, ruleDescription, null);
+    }
 
     /** A finding without a rule description. */
     public Finding(String tool, String ruleId, Severity severity, Double securitySeverity, String message,
@@ -64,6 +77,7 @@ public record Finding(
         location = Objects.requireNonNullElse(location, Location.UNKNOWN);
         cwes = Set.copyOf(Objects.requireNonNullElse(cwes, Set.of()));
         cves = Set.copyOf(Objects.requireNonNullElse(cves, Set.of()));
+        aliases = Set.copyOf(Objects.requireNonNullElse(aliases, Set.of()));
     }
 
     /**

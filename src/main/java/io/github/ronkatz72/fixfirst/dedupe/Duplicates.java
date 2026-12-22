@@ -10,17 +10,20 @@ import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Merges findings that different tools report for the same issue, so each issue is listed once.
  *
  * <p>Two findings are the same issue only when they come from different tools and:
  * <ul>
- *   <li><b>dependencies:</b> share a CVE, name the same package and version (see
+ *   <li><b>dependencies:</b> share a CVE, or an id that the scanners give for the same
+ *       vulnerability (see {@link #ids}), name the same package and version (see
  *       {@link PackageRef#sameAs}), and point to the same manifest file. Lines are ignored: some scanners give the dependency's line, others
  *       none.</li>
  *   <li><b>code:</b> share a CWE and point to the same line of the same file.</li>
@@ -112,7 +115,7 @@ public final class Duplicates {
     }
 
     private static Optional<Kind> kind(Finding f) {
-        if (!f.cves().isEmpty() && PackageRef.fromMessage(f.message()).isPresent()) {
+        if (!ids(f).isEmpty() && PackageRef.fromMessage(f.message()).isPresent()) {
             return Optional.of(Kind.DEPENDENCY);
         }
         boolean hasLine = f.location().startLine() > 0;
@@ -123,6 +126,21 @@ public final class Duplicates {
             return Optional.of(Kind.CODE);
         }
         return Optional.empty();
+    }
+
+    /**
+     * The ids under which a finding names its vulnerability: its CVEs and the aliases that the
+     * scanner gives, so that Grype's GHSA id and OSV-Scanner's CVE with the same GHSA as an alias
+     * meet. A finding that names several CVEs is matched by those alone: its aliases could belong
+     * to any of them, and a wrong merge hides a separate piece of work.
+     */
+    private static Set<String> ids(Finding f) {
+        if (f.cves().size() > 1) {
+            return f.cves();
+        }
+        Set<String> ids = new HashSet<>(f.cves());
+        ids.addAll(f.aliases());
+        return ids;
     }
 
     /** True when the two findings are the same issue; called only within a bucket. */
@@ -138,7 +156,7 @@ public final class Duplicates {
             return false;
         }
         return switch (kind.get()) {
-            case DEPENDENCY -> !Collections.disjoint(a.cves(), b.cves())
+            case DEPENDENCY -> !Collections.disjoint(ids(a), ids(b))
                     && PackageRef.fromMessage(a.message()).orElseThrow()
                             .sameAs(PackageRef.fromMessage(b.message()).orElseThrow());
             case CODE -> a.location().startLine() == b.location().startLine()
@@ -226,7 +244,7 @@ public final class Duplicates {
                 if (best != shown.location()) {
                     shown = new Finding(shown.tool(), shown.ruleId(), shown.severity(), shown.securitySeverity(),
                             shown.message(), best, shown.cwes(), shown.cves(), shown.suppressed(),
-                            shown.scannerFingerprint(), shown.ruleDescription());
+                            shown.scannerFingerprint(), shown.ruleDescription(), shown.aliases());
                 }
             }
             return new RankedFinding(shown, first.priority(), first.kev(), first.epssCve(), first.epss(),

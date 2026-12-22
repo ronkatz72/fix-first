@@ -30,6 +30,11 @@ class TextReportTest {
                 "message for " + ruleId, new Location("a.java", 1), Set.of(), Set.of(), suppressed);
     }
 
+    /** Whole lines, as the line separator is \r\n on Windows and a test must not depend on it. */
+    private static boolean hasLine(String out, String line) {
+        return out.lines().anyMatch(line::equals);
+    }
+
     private static String render(List<Finding> findings, boolean includeSuppressed) {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         TextReport.print(findings, new PrintStream(buffer, true, StandardCharsets.UTF_8), includeSuppressed);
@@ -334,5 +339,67 @@ class TextReportTest {
     @Test
     void leavesTheVersionOutWhenItIsUnknown() {
         assertFalse(renderWithVersion("").contains("Ranked by"));
+    }
+
+    @Test
+    void countsEveryKnownExploitedCveOfAPackageWhenTheCatalogIsAtHand() throws Exception {
+        io.github.ronkatz72.fixfirst.intel.KevCatalog catalog = io.github.ronkatz72.fixfirst.intel.KevCatalog.load(
+                java.nio.file.Path.of(TextReportTest.class.getResource("/intel/kev.json").toURI()));
+        Finding f = new Finding("Trivy", "CVE-2021-44228", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0", new Location("pom.xml", 0), Set.of(),
+                Set.of("CVE-2021-44228", "CVE-2022-22965"), false);
+        RankedFinding r = new RankedFinding(f, Severity.CRITICAL, catalog.lookup("CVE-2021-44228").orElseThrow(),
+                "CVE-2021-44228", null, null, List.of("in CISA KEV"));
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+
+        new TextReport().write(List.of(r), new ReportContext(false,
+                new ReportContext.Kev("2026.12.08", catalog.size(), catalog), null, null, ReportContext.ALL_PACKAGES),
+                new PrintStream(buffer, true, StandardCharsets.UTF_8));
+
+        String out = buffer.toString(StandardCharsets.UTF_8);
+        assertTrue(out.contains("1 finding, 2 vulnerabilities, 2 known exploited, pom.xml"), out);
+    }
+
+    @Test
+    void saysHowManyFindingsEachScannerReportedAndThatAMergedIssueCountsForEach() {
+        Finding trivy = new Finding("Trivy", "CVE-2024-0001", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0", new Location("pom.xml", 3), Set.of(), Set.of("CVE-2024-0001"), false);
+        Finding osv = new Finding("osv-scanner", "CVE-2024-0001", Severity.HIGH, null,
+                "Package 'org.example:lib@1.0' is vulnerable to 'CVE-2024-0001'.", new Location("/w/pom.xml", 0),
+                Set.of(), Set.of("CVE-2024-0001"), false);
+        Finding code = new Finding("Trivy", "r2", Severity.LOW, null, "m", new Location("a.txt", 1), Set.of(), Set.of(), false);
+
+        String out = render(List.of(trivy, osv, code), false);
+
+        assertTrue(out.contains("Reported by scanner: Trivy 2, osv-scanner 1 (an issue that several scanners reported counts for each)"), out);
+    }
+
+    @Test
+    void doesNotExplainTheCountsOfScannersWhenNothingWasMerged() {
+        String out = render(List.of(finding("a", Severity.HIGH, -1), finding("b", Severity.LOW, -1)), false);
+
+        assertTrue(hasLine(out, "Reported by scanner: Test 2"), out);
+    }
+
+    @Test
+    void leavesAScannerOutOfTheCountsWhenAllItsFindingsAreSuppressed() {
+        Finding quiet = new Finding("Quiet", "r9", Severity.HIGH, null, "m", new Location("a.java", 9),
+                Set.of(), Set.of(), true);
+
+        String out = render(List.of(finding("r1", Severity.HIGH, -1), quiet), false);
+
+        assertTrue(hasLine(out, "Reported by scanner: Test 1"), out);
+        assertFalse(out.contains("Quiet"), out);
+    }
+
+    @Test
+    void cleansTheNameOfAScannerInTheCounts() {
+        Finding hostile = new Finding("Evil\u001b[31mTool", "r1", Severity.LOW, null, "m", new Location("a.java", 1),
+                Set.of(), Set.of(), false);
+
+        String out = render(List.of(hostile), false);
+
+        assertTrue(hasLine(out, "Reported by scanner: Evil[31mTool 1"), out);
+        assertFalse(out.contains("\u001b"), "no escape character in the report");
     }
 }

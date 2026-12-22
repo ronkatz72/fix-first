@@ -90,7 +90,7 @@ public final class JsonReport implements ReportFormat {
             putState(node, baseline, r, v2);
             findings.add(node);
         }
-        root.set("packages", packages(active, v2));
+        root.set("packages", packages(active, v2, context.kevCatalog()));
         if (context.includeSuppressed()) {
             ArrayNode list = root.putArray("suppressed");
             for (RankedFinding r : suppressed) {
@@ -135,6 +135,9 @@ public final class JsonReport implements ReportFormat {
         summary.put("knownExploited", active.stream().filter(RankedFinding::inKev).count());
         summary.put("raised", active.stream().filter(RankedFinding::raised).count());
         summary.put("duplicatesMerged", active.stream().mapToInt(r -> r.duplicates().size()).sum());
+        // As each scanner reported them, so an issue that several reported counts for each.
+        ObjectNode byTool = summary.putObject("byTool");
+        ScannerCounts.of(active).forEach(byTool::put);
         summary.put("suppressed", suppressed);
         // Every category, zero included, so a dashboard always finds all ten keys. A finding in
         // two categories counts in both; "none" counts findings in no category.
@@ -228,11 +231,11 @@ public final class JsonReport implements ReportFormat {
      * Dependency findings grouped by package, most urgent first. A group points to its findings
      * by their {@code fixFirst/v2} fingerprint, and does not replace them.
      */
-    private static ObjectNode packages(List<RankedFinding> active, Map<Finding, String> v2) {
+    private static ObjectNode packages(List<RankedFinding> active, Map<Finding, String> v2, KevCatalog kevCatalog) {
         ObjectNode node = NODES.objectNode();
         node.put("schema", PACKAGES_SCHEMA);
         ArrayNode groups = node.putArray("groups");
-        for (PackageGroups.Group g : PackageGroups.of(active)) {
+        for (PackageGroups.Group g : PackageGroups.of(active, kevCatalog)) {
             ObjectNode group = groups.addObject();
             group.put("ecosystem", g.ecosystem());
             group.put("name", g.name());

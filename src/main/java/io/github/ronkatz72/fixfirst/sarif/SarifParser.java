@@ -24,7 +24,11 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Reads SARIF 2.1.0 documents and turns every result into a normalized {@link Finding}.
@@ -256,7 +260,58 @@ public final class SarifParser {
                 firstNonEmpty(Identifiers.cves(names), Identifiers.cves(freeText)),
                 isSuppressed(result),
                 scannerFingerprint(result),
-                ruleDescription(rule));
+                ruleDescription(rule),
+                aliases(message, rule, names));
+    }
+
+    /** An identifier of a vulnerability: a short prefix, a dash and the rest, as in PYSEC-2022-1. */
+    private static final Pattern ADVISORY_ID = Pattern.compile("[A-Za-z][A-Za-z0-9]{1,9}-[A-Za-z0-9._-]{2,80}");
+
+    /** OSV-Scanner's message: {@code ... (also known as 'GHSA-...', 'CVE-...')}. */
+    private static final Pattern ALSO_KNOWN_AS = Pattern.compile("also known as ((?:'[^']{1,100}'(?:,\\s*)?)+)");
+
+    private static final Pattern QUOTED = Pattern.compile("'([^']{1,100})'");
+
+    /** Most aliases kept for a finding, and how much of a message is read for them. */
+    static final int MAX_ALIASES = 32;
+    private static final int MAX_ALIAS_TEXT = 4096;
+
+    /**
+     * Other identifiers that the scanner gives for the vulnerability: a GitHub advisory id in the
+     * rule id, tags or rule name, the ids in the rule's {@code deprecatedIds} (SARIF's own field
+     * for them, which OSV-Scanner fills) and the ones in OSV-Scanner's "also known as" in the
+     * message. Only what the scanner says about this finding is read, never a free text that
+     * merely mentions other vulnerabilities.
+     */
+    static Set<String> aliases(String message, JsonNode rule, List<String> names) {
+        Set<String> found = new TreeSet<>();
+        // Through addAlias like the others, so that the limit holds for them too.
+        Identifiers.advisories(names).forEach(id -> addAlias(found, id));
+        JsonNode deprecated = rule.path("deprecatedIds");
+        if (deprecated.isArray()) {
+            for (JsonNode id : deprecated) {
+                addAlias(found, text(id, null));
+            }
+        }
+        String head = message == null ? "" : message.substring(0, Math.min(message.length(), MAX_ALIAS_TEXT));
+        Matcher also = ALSO_KNOWN_AS.matcher(head);
+        if (also.find()) {
+            Matcher quoted = QUOTED.matcher(also.group(1));
+            while (quoted.find()) {
+                addAlias(found, quoted.group(1));
+            }
+        }
+        return found;
+    }
+
+    private static void addAlias(Set<String> found, String id) {
+        if (id == null || found.size() >= MAX_ALIASES) {
+            return;
+        }
+        String trimmed = id.strip();
+        if (ADVISORY_ID.matcher(trimmed).matches()) {
+            found.add(trimmed.toUpperCase(Locale.ROOT));
+        }
     }
 
     /** Longest rule description kept. Longer ones are help texts, which nothing reads. */

@@ -510,7 +510,7 @@ only added, never renamed or removed.
   "format": "fix-first/1",
   "fixFirstVersion": "0.6.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
-               "raised", "duplicatesMerged", "suppressed",
+               "raised", "duplicatesMerged", "byTool": {"Trivy": 5, ...}, "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
   "intel":   { "kev": {"version", "cves"} or null,
                "epss": {"scoreDate", "cves", "threshold"} or null },
@@ -597,10 +597,16 @@ cleaned (forward slashes, no `file://`, no leading `./` or `/`), so they can dif
 `location.uri` and `package.manifest` of the findings, which stay as the scanner wrote them. `packages.schema` is the version of this section
 and is 1.
 
-The counts are as exact as the data. `vulnerabilities` counts CVE ids, or the rule id of a
-finding with none, so a vulnerability that one scanner reports as a CVE and another as a GHSA id
-counts twice. `knownExploited` counts the CVEs that made a finding's priority rise, not every CVE
-of the finding.
+The counts are as exact as the data. `vulnerabilities` counts every CVE that the reports of the
+package's findings name, or the rule id of a finding with none. Ids that a scanner gives for the
+same vulnerability count once: the GHSA id that OSV-Scanner lists with a CVE (in the rule's
+`deprecatedIds` and in "also known as" in its message), and the GHSA id in the rule id of Grype,
+so a vulnerability that one scanner reports as a CVE and another as a GHSA id is one. Nothing is
+looked up: an alias that no scanner names is not known. A finding that names several CVEs counts
+each of them, and its aliases are not used, because they could belong to any of the CVEs.
+
+`knownExploited` counts the vulnerabilities with a CVE in the KEV catalog given with `--kev`,
+whichever CVE of the finding ranked it. Without `--kev` it is zero.
 
 #### Fixed versions
 
@@ -706,6 +712,12 @@ The one finding attackers are known to exploit was rated HIGH by the scanner, an
 first, ahead of a 9.8 with less evidence of exploitation. The five scanners made 189 reports;
 all 55 of OSV-Scanner's and all 36 of Grype's were also reported by Trivy, so 98 issues remain.
 
+A report also says how many findings each scanner reported, in a line such as
+`Reported by scanner: Trivy 5, grype 4, osv-scanner 3`, and in `summary.byTool` of the JSON
+report. An issue that several scanners reported counts for each of them, so the counts add up to
+the findings plus the duplicates that were merged. A scanner that is missing from the line
+reported nothing in the findings that are listed.
+
 The scanners run from releases pinned by our own SHA-256 (Trivy, OSV-Scanner, Grype, Gitleaks) or image digest
 (Semgrep), not by version tag: in March 2026 a compromised Trivy release was published with
 matching checksums, and the tags of its GitHub Action were moved to malicious commits.
@@ -807,7 +819,7 @@ issue:
 
 | Kind | Same issue when |
 |---|---|
-| Dependencies | they share a CVE and name the same package, the same version and the same manifest file. Lines are ignored, because OSV-Scanner gives none. |
+| Dependencies | they share a CVE, or a GHSA id that a scanner gives as the same vulnerability's alias (OSV-Scanner, Grype), and name the same package, the same version and the same manifest file. Lines are ignored, because OSV-Scanner gives none. |
 | Code | they share a CWE and point to the same line of the same file. |
 | Secrets | both come from a secret scanner and point to the same line of the same file. |
 

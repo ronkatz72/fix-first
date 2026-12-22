@@ -1,6 +1,7 @@
 package io.github.ronkatz72.fixfirst.packages;
 
 import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
+import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.ManifestPath;
 import io.github.ronkatz72.fixfirst.model.Severity;
@@ -9,12 +10,15 @@ import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -46,10 +50,11 @@ public final class PackageGroups {
      * @param findings        the ranked findings about it, in the order of the ranking
      * @param priority        the highest priority among them
      * @param byPriority      how many findings have each priority
-     * @param vulnerabilities distinct CVE ids, or rule ids for a finding without a CVE. A
-     *                        vulnerability that one scanner reports by CVE and another by GHSA
-     *                        id counts twice, as aliases are not merged
-     * @param knownExploited  distinct CVEs in CISA KEV that ranked a finding of the group
+     * @param vulnerabilities distinct vulnerabilities: CVE ids, or the rule id of a finding
+     *                        without one. Ids that a scanner gives for the same vulnerability (a
+     *                        CVE and its GHSA id) count once, also when two scanners give them
+     * @param knownExploited  vulnerabilities of the group with a CVE in CISA KEV, from any CVE
+     *                        that any report of a finding names, not only the one that ranked it
      * @param maxEpss         the highest EPSS score of a finding of the group, empty if none has one
      * @param manifests       the files that name the package
      * @param scanners        the tools that reported it
@@ -86,6 +91,15 @@ public final class PackageGroups {
      *         then more findings, then ecosystem, name and version so the order is stable
      */
     public static List<Group> of(List<RankedFinding> active) {
+        return of(active, KevCatalog.empty());
+    }
+
+    /**
+     * As {@link #of(List)}, and every CVE of a finding is looked up in the catalog for the count
+     * of known exploited vulnerabilities, so the count does not depend on which CVE ranked a
+     * finding. Without a catalog, the CVEs that ranked a finding are the ones counted.
+     */
+    public static List<Group> of(List<RankedFinding> active, KevCatalog kev) {
         record Entry(RankedFinding finding, PackageRef pkg, String ecosystem) {
         }
         List<Entry> entries = new ArrayList<>();
@@ -144,7 +158,7 @@ public final class PackageGroups {
         List<Group> result = new ArrayList<>();
         for (List<Entry> members : groups.values()) {
             result.add(group(members.stream().map(Entry::finding).toList(),
-                    members.get(0).ecosystem(), members.stream().map(Entry::pkg).toList()));
+                    members.get(0).ecosystem(), members.stream().map(Entry::pkg).toList(), kev));
         }
         result.sort(Comparator
                 .comparing((Group g) -> g.priority().ordinal())
@@ -160,26 +174,25 @@ public final class PackageGroups {
         return (ecosystem == null ? "?" : ecosystem) + "\u0000" + name + "\u0000" + version;
     }
 
-    private static Group group(List<RankedFinding> findings, String ecosystem, List<PackageRef> refs) {
+    private static Group group(List<RankedFinding> findings, String ecosystem, List<PackageRef> refs,
+                               KevCatalog kev) {
         Map<Severity, Integer> byPriority = new EnumMap<>(Severity.class);
         for (Severity s : Severity.values()) {
             byPriority.put(s, 0);
         }
-        TreeSet<String> vulnerabilities = new TreeSet<>();
-        TreeSet<String> exploited = new TreeSet<>();
+        Vulnerabilities vulnerabilities = new Vulnerabilities();
         TreeSet<String> manifests = new TreeSet<>();
         TreeSet<String> scanners = new TreeSet<>();
         Double epss = null;
         for (RankedFinding r : findings) {
             Finding f = r.finding();
             byPriority.merge(r.priority(), 1, Integer::sum);
-            if (f.cves().isEmpty()) {
-                vulnerabilities.add(f.ruleId());
-            } else {
-                vulnerabilities.addAll(f.cves());
-            }
+            // Every report of a merged finding: another scanner can name an alias or a CVE that
+            // the one that is shown does not.
+            vulnerabilities.addAll(f);
+            r.duplicates().forEach(vulnerabilities::addAll);
             if (r.inKev()) {
-                exploited.add(r.kev().cve());
+                vulnerabilities.known(r.kev().cve());
             }
             if (r.epss() != null && (epss == null || r.epss() > epss)) {
                 epss = r.epss();
@@ -193,9 +206,93 @@ public final class PackageGroups {
         Severity top = findings.stream().map(RankedFinding::priority)
                 .min(Comparator.comparingInt(Severity::ordinal)).orElseThrow();
         return new Group(ecosystem, name, refs.get(0).version(), List.copyOf(findings), top, byPriority,
-                vulnerabilities.size(), exploited.size(),
+                vulnerabilities.count(), vulnerabilities.exploited(kev),
                 epss == null ? OptionalDouble.empty() : OptionalDouble.of(epss),
                 manifests, scanners, fixes(findings));
+    }
+
+    /**
+     * The vulnerabilities of a group, each counted once however many ids the scanners give it.
+     *
+     * <p>The ids of one report are one vulnerability, as OSV-Scanner's CVE and its GHSA id are,
+     * and a second report that shares any id is the same one. A report that names several CVEs
+     * has several vulnerabilities, so its CVEs stay apart and its aliases, which could belong to
+     * any of them, are not used: a count that is too high is better than a vulnerability that
+     * disappears into another.
+     */
+    private static final class Vulnerabilities {
+        private final Map<String, String> parent = new HashMap<>();
+        /** CVEs that the ranking found in KEV, which counts when no catalog is at hand. */
+        private final Set<String> ranked = new HashSet<>();
+
+        void addAll(Finding f) {
+            if (f.cves().size() > 1) {
+                f.cves().forEach(cve -> add(norm(cve)));
+                return;
+            }
+            Set<String> ids = new TreeSet<>();
+            f.cves().forEach(cve -> ids.add(norm(cve)));
+            f.aliases().forEach(alias -> ids.add(norm(alias)));
+            if (f.cves().isEmpty()) {
+                ids.add(norm(f.ruleId()));
+            }
+            same(ids);
+        }
+
+        /** The CVE that ranked a finding, as the ranking found it in KEV. */
+        void known(String cve) {
+            String id = norm(cve);
+            add(id);
+            ranked.add(id);
+        }
+
+        /** Ids are compared in upper case, as everywhere else, whoever built the finding. */
+        private static String norm(String id) {
+            return id.strip().toUpperCase(Locale.ROOT);
+        }
+
+        /** These ids are one vulnerability. */
+        private void same(Set<String> ids) {
+            String first = null;
+            for (String id : ids) {
+                add(id);
+                if (first == null) {
+                    first = id;
+                } else {
+                    parent.put(find(id), find(first));
+                }
+            }
+        }
+
+        private void add(String id) {
+            parent.putIfAbsent(id, id);
+        }
+
+        private String find(String id) {
+            String root = id;
+            while (!parent.get(root).equals(root)) {
+                root = parent.get(root);
+            }
+            // Shorter paths for the next lookup.
+            String next = id;
+            while (!next.equals(root)) {
+                String up = parent.get(next);
+                parent.put(next, root);
+                next = up;
+            }
+            return root;
+        }
+
+        int count() {
+            return (int) parent.keySet().stream().map(this::find).distinct().count();
+        }
+
+        /** Vulnerabilities with an id in the catalog. */
+        int exploited(KevCatalog kev) {
+            return (int) parent.keySet().stream()
+                    .filter(id -> kev.lookup(id).isPresent() || ranked.contains(id))
+                    .map(this::find).distinct().count();
+        }
     }
 
     /** One entry for every scanner that named a version or said that there is none. */

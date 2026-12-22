@@ -425,4 +425,78 @@ class SarifParserTest {
         assertEquals(null, scannerFingerprintOf("{\"partialFingerprints\": {\"primaryLocationLineHash\": \"" + tooLong + "\"}}"));
         assertEquals(null, scannerFingerprintOf("{\"fingerprints\": \"not an object\"}"));
     }
+
+    @Test
+    void takesTheAliasesOfAnOsvScannerResultFromItsRuleAndItsMessage() throws Exception {
+        Finding log4j = byRuleId(parser.parse(fixture("osv-scanner.sarif"))).get("CVE-2021-44228");
+
+        assertEquals(Set.of("CVE-2021-44228", "GHSA-JFH8-C2JP-5V3Q"), log4j.aliases());
+    }
+
+    @Test
+    void takesAGhsaIdFromTheRuleIdOfAGrypeResultThatNamesItAfterAnAdvisory() throws Exception {
+        String sarif = "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"Grype\",\"rules\":["
+                + "{\"id\":\"GHSA-jfh8-c2jp-5v3q-log4j-core\"}]}},\"results\":[{"
+                + "\"ruleId\":\"GHSA-jfh8-c2jp-5v3q-log4j-core\",\"message\":{\"text\":\"m\"}}]}]}";
+
+        Finding f = parser.parse(new ByteArrayInputStream(sarif.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+
+        assertEquals(Set.of("GHSA-JFH8-C2JP-5V3Q"), f.aliases());
+        assertTrue(f.cves().isEmpty());
+    }
+
+    @Test
+    void readsEveryIdOfAnAlsoKnownAsListInAMessage() throws Exception {
+        String sarif = "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"osv-scanner\",\"rules\":["
+                + "{\"id\":\"PYSEC-2022-1\"}]}},\"results\":[{\"ruleId\":\"PYSEC-2022-1\",\"message\":{\"text\":"
+                + "\"Package 'x@1' is vulnerable to 'PYSEC-2022-1' (also known as 'CVE-2022-0001', 'GHSA-599f-7c49-w659').\"}}]}]}";
+
+        Finding f = parser.parse(new ByteArrayInputStream(sarif.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+
+        assertEquals(Set.of("CVE-2022-0001", "GHSA-599F-7C49-W659"), f.aliases());
+    }
+
+    @Test
+    void doesNotTakeAnAliasFromAMessageThatOnlyMentionsAnotherVulnerability() throws Exception {
+        String sarif = "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"Trivy\",\"rules\":["
+                + "{\"id\":\"CVE-2021-45046\"}]}},\"results\":[{\"ruleId\":\"CVE-2021-45046\",\"message\":{\"text\":"
+                + "\"An incomplete fix for CVE-2021-44228, see GHSA-jfh8-c2jp-5v3q\"}}]}]}";
+
+        Finding f = parser.parse(new ByteArrayInputStream(sarif.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+
+        assertTrue(f.aliases().isEmpty(), f.aliases().toString());
+    }
+
+    @Test
+    void ignoresDeprecatedIdsThatAreNotIdentifiersAndKeepsAtMostAFewDozen() throws Exception {
+        StringBuilder ids = new StringBuilder("\"not an id\",\"x\"");
+        for (int i = 0; i < 100; i++) {
+            ids.append(",\"OSV-2022-").append(1000 + i).append("\"");
+        }
+        String sarif = "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"osv-scanner\",\"rules\":["
+                + "{\"id\":\"r\",\"deprecatedIds\":[" + ids + "]}]}},\"results\":[{\"ruleId\":\"r\","
+                + "\"message\":{\"text\":\"m\"}}]}]}";
+
+        Finding f = parser.parse(new ByteArrayInputStream(sarif.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+
+        assertEquals(SarifParser.MAX_ALIASES, f.aliases().size());
+        assertFalse(f.aliases().contains("NOT AN ID"));
+    }
+
+    @Test
+    void keepsAtMostAFewDozenAliasesAlsoWhenTheyAreAllInTheTags() throws Exception {
+        StringBuilder tags = new StringBuilder();
+        String alphabet = "23456789";
+        for (int i = 0; i < 64; i++) {
+            tags.append(i == 0 ? "" : ",").append("\"GHSA-2222-2222-22")
+                    .append(alphabet.charAt(i / 8)).append(alphabet.charAt(i % 8)).append("\"");
+        }
+        String sarif = "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"Trivy\",\"rules\":["
+                + "{\"id\":\"r\",\"properties\":{\"tags\":[" + tags + "]}}]}},\"results\":[{\"ruleId\":\"r\","
+                + "\"message\":{\"text\":\"m\"}}]}]}";
+
+        Finding f = parser.parse(new ByteArrayInputStream(sarif.getBytes(StandardCharsets.UTF_8)), "inline").get(0);
+
+        assertEquals(SarifParser.MAX_ALIASES, f.aliases().size());
+    }
 }

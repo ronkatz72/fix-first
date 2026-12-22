@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst.report;
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.intel.EpssScores;
+import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
@@ -46,7 +47,7 @@ public final class TextReport implements ReportFormat {
     public void write(List<RankedFinding> ranked, ReportContext context, OutputStream out) {
         PrintStream ps = out instanceof PrintStream p ? p : new PrintStream(out, false, StandardCharsets.UTF_8);
         print(ranked, ps, context.includeSuppressed(), context.intelSummary(), FixFirstVersion.get(),
-                context.baseline(), context.byPackage());
+                context.baseline(), context.byPackage(), context.kevCatalog());
         ps.flush();
     }
 
@@ -77,11 +78,12 @@ public final class TextReport implements ReportFormat {
     /** @param version fix-first's version for the summary, or empty when unknown (a dev build) */
     static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
                       String intelSummary, String version) {
-        print(ranked, out, includeSuppressed, intelSummary, version, null, 0);
+        print(ranked, out, includeSuppressed, intelSummary, version, null, 0, KevCatalog.empty());
     }
 
     private static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
-                              String intelSummary, String version, Baseline baseline, int byPackage) {
+                              String intelSummary, String version, Baseline baseline, int byPackage,
+                              KevCatalog kevCatalog) {
         List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
         List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
 
@@ -99,6 +101,14 @@ public final class TextReport implements ReportFormat {
         if (duplicates > 0) {
             out.printf("%d duplicate %s merged: the same issue reported by more than one tool is listed once%n",
                     duplicates, duplicates == 1 ? "report" : "reports");
+        }
+        Map<String, Integer> byScanner = ScannerCounts.of(active);
+        if (!byScanner.isEmpty()) {
+            // Not a rank and a priority: the action counts the findings by lines like that.
+            out.printf("Reported by scanner: %s%s%n",
+                    String.join(", ", byScanner.entrySet().stream()
+                            .map(e -> clean(e.getKey()) + " " + e.getValue()).toList()),
+                    duplicates > 0 ? " (an issue that several scanners reported counts for each)" : "");
         }
         if (!intelSummary.isEmpty()) {
             long inKev = active.stream().filter(RankedFinding::inKev).count();
@@ -137,7 +147,7 @@ public final class TextReport implements ReportFormat {
         out.println();
 
         if (byPackage > 0) {
-            printPackages(out, active, byPackage);
+            printPackages(out, active, byPackage, kevCatalog);
         }
 
         int rank = 1;
@@ -164,8 +174,9 @@ public final class TextReport implements ReportFormat {
      * counts the findings of the report by lines like that. Names come from the scanners, so
      * they are cleaned like every other text of a scanner.
      */
-    private static void printPackages(PrintStream out, List<RankedFinding> active, int limit) {
-        List<PackageGroups.Group> groups = PackageGroups.of(active);
+    private static void printPackages(PrintStream out, List<RankedFinding> active, int limit,
+                                      KevCatalog kevCatalog) {
+        List<PackageGroups.Group> groups = PackageGroups.of(active, kevCatalog);
         if (groups.isEmpty()) {
             return;
         }

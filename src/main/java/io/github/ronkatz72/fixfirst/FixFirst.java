@@ -269,7 +269,7 @@ public final class FixFirst {
         try {
             if (values.containsKey("--kev")) {
                 kev = KevCatalog.load(Path.of(values.get("--kev")));
-                kevUsed = new ReportContext.Kev(kev.version(), kev.size());
+                kevUsed = new ReportContext.Kev(kev.version(), kev.size(), kev);
             }
             if (values.containsKey("--epss")) {
                 epss = EpssScores.load(Path.of(values.get("--epss")));

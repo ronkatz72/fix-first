@@ -264,4 +264,74 @@ class JsonReportTest {
         assertTrue(JsonReport.report(ranked, ReportContext.withoutIntel(false), "").get("fixFirstVersion").isNull(),
                 "null when unknown, as in a dev build");
     }
+
+    private static RankedFinding twoCves() {
+        Finding f = new Finding("Trivy", "CVE-2021-44228", Severity.HIGH, 7.5,
+                "Package: org.example:lib\nInstalled Version: 1.0", new Location("pom.xml", 12), Set.of(),
+                Set.of("CVE-2021-44228", "CVE-2022-22965"), false);
+        return new RankedFinding(f, Severity.CRITICAL,
+                new KevCatalog.Entry("CVE-2021-44228", LocalDate.of(2021, 12, 10), LocalDate.of(2021, 12, 24), true),
+                "CVE-2021-44228", 0.9, 0.99, List.of("in CISA KEV"));
+    }
+
+    @Test
+    void countsEveryKevCveOfAPackageWhenTheCatalogIsAtHand() throws Exception {
+        KevCatalog catalog = KevCatalog.load(java.nio.file.Path.of(
+                JsonReportTest.class.getResource("/intel/kev.json").toURI()));
+        ReportContext context = new ReportContext(false, new ReportContext.Kev("2026.12.08", catalog.size(), catalog),
+                new ReportContext.Epss("2026-12-08", 421025, 0.1));
+
+        JsonNode group = json(new JsonReport(), List.of(twoCves()), context).get("packages").get("groups").get(0);
+
+        assertEquals(2, group.get("vulnerabilities").asInt());
+        assertEquals(2, group.get("knownExploited").asInt());
+    }
+
+    @Test
+    void countsTheCveThatRankedAFindingWhenTheContextHasNoCatalog() throws Exception {
+        JsonNode group = json(new JsonReport(), List.of(twoCves()), WITH_INTEL).get("packages").get("groups").get(0);
+
+        assertEquals(2, group.get("vulnerabilities").asInt());
+        assertEquals(1, group.get("knownExploited").asInt());
+    }
+
+    @Test
+    void countsTheFindingsOfEachScannerInTheSummary() throws Exception {
+        JsonNode byTool = json(new JsonReport(), List.of(raisedByKev(), code("sqli", Severity.HIGH, false)), WITH_INTEL)
+                .get("summary").get("byTool");
+
+        // The merged issue was reported by Trivy and by osv-scanner, so it counts for both.
+        assertEquals(1, byTool.get("Trivy").asInt());
+        assertEquals(1, byTool.get("osv-scanner").asInt());
+        assertEquals(1, byTool.get("Semgrep OSS").asInt());
+        assertEquals(3, byTool.size());
+    }
+
+    @Test
+    void theCountsOfTheScannersAddUpToTheFindingsAndTheMergedDuplicates() throws Exception {
+        JsonNode summary = json(new JsonReport(), List.of(raisedByKev(), code("sqli", Severity.HIGH, false)), WITH_INTEL)
+                .get("summary");
+
+        int total = 0;
+        for (JsonNode n : summary.get("byTool")) {
+            total += n.asInt();
+        }
+        assertEquals(summary.get("findings").asInt() + summary.get("duplicatesMerged").asInt(), total);
+    }
+
+    @Test
+    void countsOnlyTheListedFindingsAndKeepsTheNameOfAScannerAsItIs() throws Exception {
+        Finding quiet = new Finding("Quiet", "r9", Severity.HIGH, null, "m", new Location("a.java", 9),
+                Set.of(), Set.of(), true);
+        Finding odd = new Finding("Evil\u001b[31mTool", "r1", Severity.LOW, null, "m", new Location("a.java", 1),
+                Set.of(), Set.of(), false);
+
+        JsonNode byTool = json(new JsonReport(), List.of(
+                new RankedFinding(quiet, Severity.HIGH, null, null, null, null, List.of()),
+                new RankedFinding(odd, Severity.LOW, null, null, null, null, List.of())), WITH_INTEL)
+                .get("summary").get("byTool");
+
+        assertFalse(byTool.has("Quiet"), "a suppressed finding is not listed, so it is not counted");
+        assertEquals(1, byTool.get("Evil\u001b[31mTool").asInt());
+    }
 }
