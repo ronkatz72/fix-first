@@ -141,6 +141,40 @@ class MarkdownReportTest {
         assertEquals("```a`b``c```", MarkdownReport.code("a`b``c"));
         assertEquals("`` `x` ``", MarkdownReport.code("`x`"));
         assertEquals("`` `x ``", MarkdownReport.code("`x"));
+        assertEquals("`` x` ``", MarkdownReport.code("x`"));
+        assertEquals("`` ` ``", MarkdownReport.code("`"));
+    }
+
+    @Test
+    void saysNothingAboutFixedVersionsWhenOnlyPackagesWithoutOneAreShown() {
+        Finding withFix = new Finding("Trivy", "CVE-2024-0002", Severity.LOW, null,
+                "Package: org.example:b\nInstalled Version: 1.0\nFixed Version: 1.2",
+                new Location("pom.xml", 0), Set.of(), Set.of("CVE-2024-0002"), false);
+
+        String out = renderByPackage(1,
+                dependency("CVE-2024-0001", "org.example:a", Severity.CRITICAL),
+                new RankedFinding(withFix, Severity.LOW, null, null, null, null, List.of()));
+
+        assertTrue(hasLine(out, "and 1 more package, all of them are in the JSON report"), out);
+        assertFalse(out.contains("fixed version"), "the note is for the packages in the table: " + out);
+    }
+
+    @Test
+    void putsEveryValueOfASuppressedFindingInACodeSpanToo() {
+        Finding f = new Finding("[t](https://evil.example)", "![r](https://evil.example/r.png)", Severity.HIGH,
+                null, "click [here](https://evil.example) @octocat #12 <script>x</script>",
+                new Location("@octocat/<img src=x>.java", 3), Set.of(), Set.of(), true);
+
+        String out = render(ReportContext.withoutIntel(true),
+                new RankedFinding(f, Severity.HIGH, null, null, null, null, List.of()));
+
+        assertTrue(out.contains("### Suppressed by the scanner (1), not ranked"), out);
+        for (String line : out.split("\n")) {
+            String rendered = outsideCodeSpans(line);
+            for (String bad : List.of("](", "![", "@octocat", "#12", "<script", "<img", "evil.example")) {
+                assertFalse(rendered.contains(bad), "'" + bad + "' is rendered in: " + line);
+            }
+        }
     }
 
     @Test
