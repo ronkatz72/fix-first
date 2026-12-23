@@ -29,7 +29,7 @@ inputs:
       so not on macOS runners. Patterns that match nothing are an error.
     required: true
   format:
-    description: Report format, text, json or sarif.
+    description: Report format, text, json, markdown or sarif.
     default: sarif
   output:
     description: Report file. Empty writes the report to the job log.

@@ -17,7 +17,7 @@ import java.util.Objects;
  * @param kev               the KEV catalog used, or null when none was given
  * @param epss              the EPSS scores used, or null when none were given
  * @param baseline          the earlier report to compare with, or null for no comparison
- * @param byPackage         how many packages the text report lists in its section that groups
+ * @param byPackage         how many packages the text or Markdown report lists in its section that groups
  *                          dependency findings by package: 0 for no section, or at most
  *                          {@link #ALL_PACKAGES}. The JSON report always has all of them.
  */

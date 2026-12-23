@@ -80,9 +80,10 @@ public final class FixFirst {
               curl -sSfLO https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
 
             Output:
-              --format FORMAT        text (default) for people, json for scripts,
-                                     or sarif for GitHub code scanning and other
-                                     tools that read SARIF.
+              --format FORMAT        text (default) for people, markdown for pull
+                                     request comments and workflow summaries, json
+                                     for scripts, or sarif for GitHub code scanning
+                                     and other tools that read SARIF.
               --output FILE          Write the report to FILE instead of standard
                                      output. An existing file is replaced. fix-first
                                      reports in the input (an earlier run's file
@@ -110,10 +111,11 @@ public final class FixFirst {
             Other options:
               --include-suppressed   Also list findings the scanner marked as
                                      suppressed (ignore comments, baselines).
-              --by-package[=N]       Add a section to the text report that groups
-                                     dependency findings by package, most urgent
-                                     first. With =N, list only the first N packages.
-                                     The JSON report always has all of them.
+              --by-package[=N]       Add a section to the text or Markdown report
+                                     that groups dependency findings by package,
+                                     most urgent first. With =N, list only the
+                                     first N packages. The JSON report always has
+                                     all of them.
               -h, --help             Show this help and exit.
               --                     Treat every following argument as a file,
                                      even if it starts with '-'.
@@ -219,7 +221,7 @@ public final class FixFirst {
         if (usageError == null && values.containsKey("--format")) {
             format = ReportFormat.named(values.get("--format")).orElse(null);
             if (format == null) {
-                usageError = "--format must be text, json or sarif, was: " + values.get("--format");
+                usageError = "--format must be text, json, markdown or sarif, was: " + values.get("--format");
             }
         }
         Severity failOn = null;

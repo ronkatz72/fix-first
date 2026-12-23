@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-/** A way to write the ranked findings: text for people, JSON and SARIF for other tools. */
+/** A way to write the ranked findings: text and Markdown for people, JSON and SARIF for other tools. */
 public interface ReportFormat {
 
     /**
@@ -18,11 +18,12 @@ public interface ReportFormat {
      */
     void write(List<RankedFinding> ranked, ReportContext context, OutputStream out) throws IOException;
 
-    /** The format for a --format value: text, json or sarif, in any case. */
+    /** The format for a --format value: text, json, markdown or sarif, in any case. */
     static Optional<ReportFormat> named(String name) {
         return Optional.ofNullable(switch (name.toLowerCase(Locale.ROOT)) {
             case "text" -> new TextReport();
             case "json" -> new JsonReport();
+            case "markdown" -> new MarkdownReport();
             case "sarif" -> new SarifReport();
             default -> null;
         });

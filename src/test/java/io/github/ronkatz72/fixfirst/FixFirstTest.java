@@ -343,10 +343,37 @@ class FixFirstTest {
     }
 
     @Test
+    void formatMarkdownWritesTheReportAsMarkdownAndByPackageAddsTheTable() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--format", "markdown", "--by-package=2", fixture("trivy.sarif")));
+
+        String md = out.toString(StandardCharsets.UTF_8);
+        assertTrue(md.startsWith("## fix-first\n\n- **3 findings:**"), md);
+        assertTrue(md.contains("\n### By package\n\n3 packages, 3 findings\n"), md);
+        assertTrue(md.contains("\nand 1 more package, all of them are in the JSON report\n"), md);
+        assertTrue(md.contains("\n### Findings\n\n1. **"), md);
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void formatMarkdownMarksEachFindingWithWhatTheBaselineSaysAboutIt(@TempDir Path dir) throws Exception {
+        String baseline = baselineOf(dir, fixture("trivy.sarif"));
+        out.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "markdown", "--baseline", baseline,
+                fixture("trivy.sarif"), fixture("gitleaks.sarif")));
+
+        String md = out.toString(StandardCharsets.UTF_8);
+        assertTrue(md.contains("- Compared with a baseline of 3 findings: 2 new, 0 disclosed, 0 raised,"
+                + " 0 lowered, 3 unchanged, 0 fixed\n"), md);
+        assertEquals(3, md.lines().filter(l -> l.equals("   - State: **unchanged**")).count(), md);
+        assertEquals(2, md.lines().filter(l -> l.equals("   - State: **new**")).count(), md);
+    }
+
+    @Test
     void anUnknownFormatIsAUsageError() throws Exception {
         assertEquals(FixFirst.EXIT_USAGE, run("--format", "xml", fixture("semgrep.sarif")));
         assertTrue(err.toString(StandardCharsets.UTF_8)
-                .startsWith("error: --format must be text, json or sarif, was: xml"));
+                .startsWith("error: --format must be text, json, markdown or sarif, was: xml"));
     }
 
     @Test
