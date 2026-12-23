@@ -28,7 +28,7 @@ permissions:
 steps:
   # ... your scanners, writing semgrep.sarif, trivy.sarif, gitleaks.sarif ...
 
-  - uses: ronkatz72/fix-first@v0.6.0
+  - uses: ronkatz72/fix-first@v0.7.0
     with:
       sarif: |
         semgrep.sarif
@@ -129,7 +129,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```
-gh attestation verify fix-first-0.6.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+gh attestation verify fix-first-0.7.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
 One line, so it works the same in bash and PowerShell.
@@ -144,13 +144,13 @@ can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
-git checkout v0.6.0
+git checkout v0.7.0
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
 ```powershell
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
-git checkout v0.6.0
+git checkout v0.7.0
 .\mvnw.cmd package -DskipTests
 Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 ```
@@ -303,7 +303,7 @@ only Spring4Shell is known to be exploited, so it comes first.
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.6.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.7.0
   with:
     sarif: |
       semgrep.sarif
@@ -396,7 +396,7 @@ does this with the Action. Main writes the baseline as JSON and keeps it as an a
 ```yaml
 - name: Write the baseline
   if: github.ref == 'refs/heads/main'
-  uses: ronkatz72/fix-first@<commit SHA> # v0.6.0
+  uses: ronkatz72/fix-first@<commit SHA> # v0.7.0
   with:
     format: json
     output: ${{ runner.temp }}/fix-first-baseline.json
@@ -428,7 +428,7 @@ the Action with `--baseline` and a failure option:
     else
       echo "args=" >> "$GITHUB_OUTPUT"   # no baseline yet: ranked, not compared
     fi
-- uses: ronkatz72/fix-first@<commit SHA> # v0.6.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.7.0
   with:
     args: ${{ steps.baseline.outputs.args }}
     sarif: scanner.sarif
@@ -508,7 +508,7 @@ only added, never renamed or removed.
 ```text
 {
   "format": "fix-first/1",
-  "fixFirstVersion": "0.6.0" or null,
+  "fixFirstVersion": "0.7.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "byTool": {"Trivy": 5, ...}, "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
@@ -540,7 +540,7 @@ them stops the run with exit code 3. SARIF output carries these counts, not yet 
 per result.
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
-version; the text report says it too, as "Ranked by fix-first 0.6.0" in its summary.
+version; the text report says it too, as "Ranked by fix-first 0.7.0" in its summary.
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:
@@ -724,7 +724,7 @@ The one finding attackers are known to exploit was rated HIGH by the scanner, an
 first, ahead of a 9.8 with less evidence of exploitation. The five scanners made 189 reports;
 all 55 of OSV-Scanner's and all 36 of Grype's were also reported by Trivy, so 98 issues remain.
 
-A report also says how many findings each scanner reported, in a line such as
+From 0.7.0, a report also says how many findings each scanner reported, in a line such as
 `Reported by scanner: Trivy 5, grype 4, osv-scanner 3`, and in `summary.byTool` of the JSON
 report. An issue that several scanners reported counts for each of them, so the counts add up to
 the findings plus the duplicates that were merged. A scanner that is missing from the line
