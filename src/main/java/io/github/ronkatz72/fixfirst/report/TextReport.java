@@ -297,6 +297,24 @@ public final class TextReport implements ReportFormat {
      * Empty when no finding has a category.
      */
     static String owaspSummary(List<RankedFinding> active) {
+        Map<String, Integer> rows = owaspRows(active);
+        if (rows.isEmpty()) {
+            return "";
+        }
+        int width = rows.keySet().stream().mapToInt(String::length).max().orElse(0);
+        int digits = String.valueOf(rows.values().stream().mapToInt(Integer::intValue).max().orElse(0)).length();
+        StringBuilder text = new StringBuilder("OWASP Top 10:2025 categories:");
+        rows.forEach((label, n) -> text.append(System.lineSeparator())
+                .append(String.format(Locale.ROOT, "  %-" + width + "s  %" + digits + "d", label, n)));
+        return text.toString();
+    }
+
+    /**
+     * The rows of {@link #owaspSummary}: the label of each category that has findings, such as
+     * {@code A05 Injection}, and how many; then {@code none} when some findings have no
+     * category. Empty when no finding has one. Shared with the Markdown report.
+     */
+    static Map<String, Integer> owaspRows(List<RankedFinding> active) {
         Map<OwaspTop10.Category, Integer> counts = new TreeMap<>();
         int none = 0;
         for (RankedFinding r : active) {
@@ -306,20 +324,15 @@ public final class TextReport implements ReportFormat {
             }
             categories.forEach(c -> counts.merge(c, 1, Integer::sum));
         }
-        if (counts.isEmpty()) {
-            return "";
-        }
         Map<String, Integer> rows = new java.util.LinkedHashMap<>();
+        if (counts.isEmpty()) {
+            return rows;
+        }
         counts.forEach((c, n) -> rows.put(c.id() + " " + c.name(), n));
         if (none > 0) {
             rows.put("none", none);
         }
-        int width = rows.keySet().stream().mapToInt(String::length).max().orElse(0);
-        int digits = String.valueOf(rows.values().stream().mapToInt(Integer::intValue).max().orElse(0)).length();
-        StringBuilder text = new StringBuilder("OWASP Top 10:2025 categories:");
-        rows.forEach((label, n) -> text.append(System.lineSeparator())
-                .append(String.format(Locale.ROOT, "  %-" + width + "s  %" + digits + "d", label, n)));
-        return text.toString();
+        return rows;
     }
 
     /** See {@link EpssScores#format(double)}. */
