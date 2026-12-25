@@ -33,6 +33,14 @@ import java.util.Map;
  */
 public final class MarkdownReport implements ReportFormat {
 
+    /**
+     * A red circle in front of what is known to be exploited (CISA KEV). Markdown cannot colour
+     * text, and HTML is left out on purpose, so the mark is a character that GitHub shows
+     * everywhere. The word stays next to it for a viewer that shows no emoji, or a reader who
+     * does not see colours. Written as an escape, so the source file's encoding cannot change it.
+     */
+    private static final String KEV_MARK = "\uD83D\uDD34 ";
+
     private static final int MAX_MANIFESTS = 3;
 
     /** Use {@link ReportFormat#named}. */
@@ -115,7 +123,8 @@ public final class MarkdownReport implements ReportFormat {
         if (!intel.isEmpty()) {
             long inKev = active.stream().filter(RankedFinding::inKev).count();
             long raised = active.stream().filter(RankedFinding::raised).count();
-            md.append("- **").append(inKev).append(" known to be exploited (CISA KEV)**, ").append(raised)
+            md.append("- ").append(inKev > 0 ? KEV_MARK : "").append("**").append(inKev)
+                    .append(" known to be exploited (CISA KEV)**, ").append(raised)
                     .append(" raised in priority by exploitation data\n");
             md.append("- Exploitation data: ").append(code(intel)).append('\n');
             md.append("- Order within each level: known exploited (KEV) first, ransomware-related before"
@@ -168,7 +177,7 @@ public final class MarkdownReport implements ReportFormat {
                     .append(g.ecosystem() == null ? "" : " (" + cell(g.ecosystem()) + ")")
                     .append(" | ").append(g.findings().size())
                     .append(" | ").append(g.vulnerabilities())
-                    .append(" | ").append(g.knownExploited())
+                    .append(" | ").append(g.knownExploited() > 0 ? KEV_MARK + "**KEV (" + g.knownExploited() + ")**" : "-")
                     .append(" | ").append(g.maxEpss().isPresent() ? TextReport.epssScore(g.maxEpss().getAsDouble()) : "-")
                     .append(" | ").append(fixes(g))
                     .append(" | ").append(manifests(g))
@@ -243,7 +252,7 @@ public final class MarkdownReport implements ReportFormat {
         f.cves().stream().sorted().forEach(c -> tags.add(code(c)));
         f.cwes().stream().sorted().forEach(c -> tags.add(code(c)));
         if (r.inKev()) {
-            tags.add("**KEV**");
+            tags.add(KEV_MARK + "**KEV**");
         }
         if (r.epss() != null) {
             String top = TextReport.topShare(r.epssPercentile());

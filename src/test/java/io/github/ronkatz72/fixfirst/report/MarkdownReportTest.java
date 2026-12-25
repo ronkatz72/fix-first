@@ -23,6 +23,12 @@ class MarkdownReportTest {
     /** A code span: backticks, then text without a run of that many, then the same backticks. */
     private static final Pattern CODE_SPAN = Pattern.compile("(?<!`)(`+)(?!`)(.+?)(?<!`)\\1(?!`)");
 
+    /**
+     * The red circle that marks what is known to be exploited. Markdown has no colour, so it is a
+     * character; the word KEV always stands next to it.
+     */
+    private static final String RED = "\uD83D\uDD34";
+
     private static String render(ReportContext context, RankedFinding... findings) {
         return MarkdownReport.render(List.of(findings), context, "");
     }
@@ -217,9 +223,34 @@ class MarkdownReportTest {
         assertTrue(hasLine(with, "| Priority | Package | Findings | Vulnerabilities | Known exploited | EPSS up to"
                 + " | Fixed versions | Manifest |"), with);
         assertTrue(hasLine(with, "|---|---|---:|---:|---:|---:|---|---|"), with);
-        assertTrue(hasLine(with, "| HIGH | `org.example:lib 1.0` (`maven`) | 2 | 2 | 0 | - | - | `pom.xml` |"), with);
+        assertTrue(hasLine(with, "| HIGH | `org.example:lib 1.0` (`maven`) | 2 | 2 | - | - | - | `pom.xml` |"), with);
         assertTrue(with.indexOf("### By package") < with.indexOf("### Findings"), "packages come first: " + with);
         assertFalse(renderByPackage(0, a, b).contains("By package"));
+    }
+
+    @Test
+    void marksOnlyThePackageWithKnownExploitedVulnerabilitiesInTheTable() {
+        String out = renderByPackage(ReportContext.ALL_PACKAGES, raisedByKev(),
+                dependency("CVE-2024-0002", "org.example:other", Severity.LOW));
+
+        assertTrue(out.lines().anyMatch(l -> l.startsWith("| CRITICAL | `org.example:lib 1.0`")
+                && l.contains(" | 1 | 1 | " + RED + " **KEV (1)** | 0.944 | ")), out);
+        assertTrue(out.lines().anyMatch(l -> l.startsWith("| LOW | `org.example:other 1.0`")
+                && l.contains(" | 1 | 1 | - | - | ")), out);
+        assertEquals(1, out.lines().filter(l -> l.startsWith("|") && l.contains(RED)).count(),
+                "one row is marked: " + out);
+    }
+
+    @Test
+    void showsNoRedMarkWhenNothingIsKnownToBeExploited() {
+        ReportContext context = new ReportContext(false,
+                new ReportContext.Kev("2026.12.08", 1815), new ReportContext.Epss("2026-12-08", 421025, 0.1),
+                null, ReportContext.ALL_PACKAGES);
+
+        String out = render(context, dependency("CVE-2024-0002", "org.example:other", Severity.LOW));
+
+        assertTrue(hasLine(out, "- **0 known to be exploited (CISA KEV)**, 0 raised in priority by exploitation data"), out);
+        assertFalse(out.contains(RED), out);
     }
 
     @Test
@@ -264,11 +295,11 @@ class MarkdownReportTest {
 
         String out = render(context, raisedByKev());
 
-        assertTrue(hasLine(out, "- **1 known to be exploited (CISA KEV)**, 1 raised in priority by exploitation data"), out);
+        assertTrue(hasLine(out, "- " + RED + " **1 known to be exploited (CISA KEV)**, 1 raised in priority by exploitation data"), out);
         assertTrue(hasLine(out, "- Exploitation data: `CISA KEV 2026.12.08 (1815 CVEs), EPSS 2026-12-08 (421025 CVEs,"
                 + " threshold 0.1)`"), out);
         assertTrue(hasLine(out, "1. **CRITICAL**, score 7.5: `[Trivy] CVE-2021-44228`"), out);
-        assertTrue(out.contains("- Details: `CVE-2021-44228`, **KEV**, EPSS 0.944 (top 0.1%)"), out);
+        assertTrue(out.contains("- Details: `CVE-2021-44228`, " + RED + " **KEV**, EPSS 0.944 (top 0.1%)"), out);
         assertTrue(hasLine(out, "   - Reported by: `Trivy`, `osv-scanner`"), out);
         assertTrue(hasLine(out, "   - Why: `raised from HIGH: in CISA KEV since 2021-12-10, used in ransomware"
                 + " campaigns`"), out);
