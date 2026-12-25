@@ -65,7 +65,8 @@ steps:
 - **A pull request from a fork gets a read-only token** with the `pull_request` event, so there
   the comment is skipped and the run's page still shows the report. With `pull_request_target`
   the token can write; think about that before you use the event, as for any workflow that
-  handles a fork's code.
+  handles a fork's code. In that job, do not check out or run the fork's code: the action only
+  needs the SARIF files, and a job with a write token must not execute what a stranger sent.
 - **A comment that cannot be written is a warning, not a failure.** The report is what the
   action is for; a missing permission must not turn a build red.
 - Outside a pull request (a push, a schedule) `comment: true` does nothing.
