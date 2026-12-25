@@ -232,6 +232,11 @@ class SarifParserTest {
     @CsvSource({
             "infra/storage%20module/main.tf,    infra/storage module/main.tf",
             "file:///home/build/src/App.java,   /home/build/src/App.java",
+            "file:///C:/work/pom.xml,           /C:/work/pom.xml",
+            "file://server/share/pom.xml,       //server/share/pom.xml",
+            "file://SERVER:8080/a%20b/pom.xml,  //SERVER:8080/a b/pom.xml",
+            "file://localhost/home/build/App.java, /home/build/App.java",
+            "//server/share/pom.xml,            //server/share/pom.xml",
             "src/main/App.java,                 src/main/App.java",
             "https://example.com/App.java,      https://example.com/App.java",
             "not a valid uri.java,              not a valid uri.java"
