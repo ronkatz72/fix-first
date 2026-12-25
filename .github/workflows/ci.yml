@@ -320,11 +320,15 @@ jobs:
           ! grep -q 'POST' "$GH_LOG" || { echo "::error::a second comment was added"; exit 1; }
           # ...a list that fails must not end in a second comment...
           : > "$GH_LOG"
-          GH_FAIL=list PR_NUMBER=7 EVENT=pull_request FORK=false comment | tee "$RUNNER_TEMP/comment-fail.txt"
-          grep -q '::warning::' "$RUNNER_TEMP/comment-fail.txt"
+          # The warning is expected here: its prefix is cut before it is shown, as the runner
+          # would otherwise turn it into a yellow annotation on every run.
+          GH_FAIL=list PR_NUMBER=7 EVENT=pull_request FORK=false comment > "$RUNNER_TEMP/comment-fail.txt"
+          sed 's/^::warning:://' "$RUNNER_TEMP/comment-fail.txt"
+          grep -q '^::warning::' "$RUNNER_TEMP/comment-fail.txt"
           ! grep -q 'POST' "$GH_LOG" || { echo "::error::a failed list led to a new comment"; exit 1; }
           # ...a write that fails is a warning, not a failure...
-          GH_FAIL=write PR_NUMBER=7 EVENT=pull_request FORK=false comment | grep -q '::warning::'
+          GH_FAIL=write PR_NUMBER=7 EVENT=pull_request FORK=false comment > "$RUNNER_TEMP/comment-fail.txt"
+          grep -q '^::warning::' "$RUNNER_TEMP/comment-fail.txt"
           # ...and there is nothing to do outside a pull request, or in one from a fork.
           : > "$GH_LOG"
           PR_NUMBER= EVENT=push FORK= comment
