@@ -21,7 +21,7 @@
 
 ## Markdown
 
-`--format markdown` writes what the text report says, for a place where Markdown is shown: a
+`--format markdown` (new in 0.8.0) writes what the text report says, for a place where Markdown is shown: a
 pull request comment, the summary of a workflow run, a file in a repository. The summary, the
 findings and their order are the same, and `--by-package` and `--include-suppressed` work as
 they do for the text. The packages are a table, which is easier to scan than lines:

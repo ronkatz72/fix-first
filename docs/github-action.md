@@ -3,7 +3,7 @@
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.7.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.8.0
   with:
     sarif: |
       semgrep.sarif
