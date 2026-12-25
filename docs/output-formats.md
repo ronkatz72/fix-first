@@ -31,7 +31,7 @@ they do for the text. The packages are a table, which is easier to scan than lin
 
 - **2 findings:** 1 critical, 1 high, 0 medium, 0 low, 0 info
 - Reported by scanner: `Trivy` 2
-- **1 known to be exploited (CISA KEV)**, 0 raised in priority by exploitation data
+- 🔴 **1 known to be exploited (CISA KEV)**, 0 raised in priority by exploitation data
 
 ### By package
 
@@ -39,13 +39,13 @@ they do for the text. The packages are a table, which is easier to scan than lin
 
 | Priority | Package | Findings | Vulnerabilities | Known exploited | EPSS up to | Fixed versions | Manifest |
 |---|---|---:|---:|---:|---:|---|---|
-| CRITICAL | `org.example:lib 1.0` (`maven`) | 2 | 2 | 1 | 0.944 | `Trivy` `1.2`, `1.4` | `pom.xml` |
+| CRITICAL | `org.example:lib 1.0` (`maven`) | 2 | 2 | 🔴 **KEV (1)** | 0.944 | `Trivy` `1.2`, `1.4` | `pom.xml` |
 
 ### Findings
 
 1. **CRITICAL**, score 9.8: `[Trivy] CVE-2024-0001`
    - Location: `pom.xml:1`
-   - Details: `CVE-2024-0001`, **KEV**, EPSS 0.944 (top 0.1%), A03:2025 Software Supply Chain Failures
+   - Details: `CVE-2024-0001`, 🔴 **KEV**, EPSS 0.944 (top 0.1%), A03:2025 Software Supply Chain Failures
    - Message: `Package: org.example:lib Installed Version: 1.0 Vulnerability CVE-2024-0001 ...`
 ````
 
@@ -55,6 +55,10 @@ they do for the text. The packages are a table, which is easier to scan than lin
   `@name` that notifies someone. So every such value is in a code span, where none of that is
   shown, and only fix-first's own words are Markdown. A value with backticks gets a longer
   fence, and a value is one line without control characters, as in the text report.
+- **What is known to be exploited is marked 🔴.** Markdown has no colour, and HTML is left out,
+  so the mark is a red circle, with the word KEV next to it for a viewer that shows no emoji. It
+  stands in the summary line, in the "Known exploited" cell of a package (with the number of
+  vulnerabilities in CISA KEV, `-` for none) and in the details of a finding. The text report has no mark.
 - **A pipe in a table cell is shown as `¦`**, since a pipe would end the cell.
 - The whole report is written: nothing is cut, and `--by-package=N` shortens only the table. A
   long report can be longer than the 65,536 characters GitHub allows in a comment. The action
