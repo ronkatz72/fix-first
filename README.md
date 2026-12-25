@@ -353,7 +353,7 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
 | `version` | the action's release | Release to download. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
-| `summary` | `true` | Show the start of the report, its summary, first 10 packages and first 20 findings, on the workflow run's page. The packages come before the findings, as the report lists them with `--by-package=10`; an `args` with `--by-package` is replaced for the page. This needs no code scanning, so it also works in private repositories without a code scanning license. Scanner messages go into a code block, so they cannot add links or images to the page. `false` turns it off. |
+| `summary` | `true` | Show the start of the report on the workflow run's page, as the [Markdown report](#markdown): its summary, the first 10 packages as a table and the first 20 findings. The packages come before the findings, as the report lists them with `--by-package=10`; an `args` with `--by-package` is replaced for the page. A report that is longer is cut between findings, below 60,000 characters, and a last line says how many findings are not shown. This needs no code scanning, so it also works in private repositories without a code scanning license. Every value from a scanner is in a code span, so it cannot add links or images to the page. `false` turns it off. |
 
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
@@ -559,8 +559,8 @@ they do for the text. The packages are a table, which is easier to scan than lin
   fence, and a value is one line without control characters, as in the text report.
 - **A pipe in a table cell is shown as `¦`**, since a pipe would end the cell.
 - The whole report is written: nothing is cut, and `--by-package=N` shortens only the table. A
-  long report can be longer than the 65,536 characters GitHub allows in a comment; cutting it
-  for the summary of the action and for a comment is the subject of
+  long report can be longer than the 65,536 characters GitHub allows in a comment. The summary
+  of the action cuts it between findings; cutting it for a comment is still open in
   [#67](https://github.com/ronkatz72/fix-first/issues/67).
 - Lines end with `\n` and the file is UTF-8, on every platform.
 

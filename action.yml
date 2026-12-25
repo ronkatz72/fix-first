@@ -195,12 +195,12 @@ runs:
         # The start of the report on the run's page, also when --fail-on failed the run: that
         # is when it is needed most.
         if [[ "$SUMMARY" == true && -n "${GITHUB_STEP_SUMMARY:-}" ]] && (( status == 0 || status == 5 )); then
-          text="$RUNNER_TEMP/fix-first-summary.txt"
+          report_md="$RUNNER_TEMP/fix-first-summary.md"
           meta="$RUNNER_TEMP/fix-first-summary.meta"
-          if [[ "$FORMAT" == text && -n "$OUTPUT" ]]; then
-            cp "$OUTPUT" "$text"
+          if [[ "$FORMAT" == markdown && -n "$OUTPUT" ]]; then
+            cp "$OUTPUT" "$report_md"
           else
-            # A second run for people, in text format, with the data the first run fetched
+            # A second run for people, in Markdown format, with the data the first run fetched
             # (offline: the same KEV and EPSS files). Options about the report file are left
             # out; its exit code and warnings were already reported by the first run. The page
             # gets the first 10 packages before the findings, so any --by-package of the
@@ -224,46 +224,53 @@ runs:
             # The jar reads KEV and EPSS from the cache the first run filled, so offline means
             # the same data. If this run fails anyway, the log says why instead of staying silent.
             again_status=0
-            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format text --by-package=10 ${again[@]+"${again[@]}"} -- "${files[@]}" \
-              > "$text" 2> "$text.err" || again_status=$?
+            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format markdown --by-package=10 ${again[@]+"${again[@]}"} -- "${files[@]}" \
+              > "$report_md" 2> "$report_md.err" || again_status=$?
             if (( again_status != 0 && again_status != 5 )); then
-              echo "fix-first: no summary on the run's page; the text report failed (exit $again_status):"
-              head -n 5 "$text.err"
-              : > "$text"
+              echo "fix-first: no summary on the run's page; the Markdown report failed (exit $again_status):"
+              head -n 5 "$report_md.err"
+              : > "$report_md"
             fi
           fi
-          if [[ ! -s "$text" ]]; then
-            echo "fix-first: no summary on the run's page; the text report is empty"
+          if [[ ! -s "$report_md" ]]; then
+            echo "fix-first: no summary on the run's page; the Markdown report is empty"
           else
-            # Scanner messages are untrusted: inside a code block, Markdown is not rendered, so
-            # a finding cannot add links or remote images to the page. The fence is longer than
-            # any run of backticks in the text, so no message can close the block early.
-            longest=$({ grep -o '`*' "$text" || true; } | awk '{ if (length > n) n = length } END { print n + 0 }')
-            fence='```'
-            while (( ${#fence} <= longest )); do fence="$fence\`"; done
-            {
-              echo "### fix-first"
-              echo
-              echo "${fence}text"
-              # The summary and the first 20 findings (numbered lines such as " 21. CRITICAL"),
-              # cut at a line boundary below 60,000 characters, so the closing fence always
-              # starts its own line. $meta gets how many findings were shown, and whether it cut.
-              # The path goes through the environment: awk -v would read the backslashes of a
-              # Windows path such as D:\a\_temp as escape sequences.
-              META="$meta" awk -v max=60000 '
-                /^ *[0-9]+\. [A-Z]+ / { if (++n > 20) { cut = 1; exit } }
-                { size += length($0) + 1; if (size > max) { cut = 1; exit } }
-                /^ *[0-9]+\. [A-Z]+ / { shown = n }
-                { print }
-                END { print shown + 0, cut + 0 > ENVIRON["META"] }' "$text"
-              echo "$fence"
-              read -r shown cut < "$meta"
-              if (( cut )); then
-                total=$(head -n 1 "$text" | awk '{ print $1 }')
+            # The Markdown report keeps every value that comes from a scanner in a code span, so
+            # a finding cannot add links or remote images to the page. The report is cut at a
+            # boundary, never inside a finding or a table row: a line that starts in the first
+            # column begins a unit, and the indented lines after it belong to it. The cut comes
+            # before the 21st finding, or before the unit that would take the page past 60,000
+            # characters. $meta gets how many findings were shown, and whether it cut. The path
+            # goes through the environment: awk -v would read the backslashes of a Windows path
+            # such as D:\a\_temp as escape sequences.
+            META="$meta" awk -v max=60000 -v limit=20 '
+              function finish() {
+                if (units == 0) return
+                if (cut || size + usize > max || (isfinding && findings >= limit)) { cut = 1; return }
+                printf "%s", unit
+                size += usize
+                if (isfinding) findings++
+              }
+              /^[^ \t]/ {
+                finish()
+                unit = ""; usize = 0; units++
+                isfinding = ($0 ~ /^[0-9]+\. \*\*[A-Z]+\*\*, score /)
+              }
+              { unit = unit $0 "\n"; usize += length($0) + 1 }
+              END { finish(); print findings + 0, cut + 0 > ENVIRON["META"] }' "$report_md" >> "$GITHUB_STEP_SUMMARY"
+            read -r shown cut < "$meta"
+            if (( cut )); then
+              # The first list item of the report: "- **25 findings:** ..."
+              total=$(sed -n 's/^- \*\*\([0-9][0-9]*\) findings\{0,1\}:\*\*.*/\1/p' "$report_md" | head -n 1)
+              {
                 echo
-                echo "Showing the first $shown of $total findings. The full report is in the action's report file."
-              fi
-            } >> "$GITHUB_STEP_SUMMARY"
+                if [[ -n "$total" ]] && (( shown < total )); then
+                  echo "Showing the first $shown of $total findings. The full report is in the action's report file."
+                else
+                  echo "The end of the report is cut for size. The full report is in the action's report file."
+                fi
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
         fi
         exit "$status"
