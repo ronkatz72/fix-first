@@ -107,7 +107,7 @@ jobs:
           fi
 
       # Windows runners convert text files to CRLF on checkout. .gitattributes keeps the files
-      # that go into the jar at LF; this makes sure of it, as the README tells users to.
+      # that go into the jar at LF; this makes sure of it, as docs/releases.md tells users to.
       - name: Keep line endings as committed
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false

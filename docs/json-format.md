@@ -1,0 +1,60 @@
+# JSON
+
+The layout is versioned by the `format` field (`fix-first/1`); within a version, fields are
+only added, never renamed or removed.
+
+```text
+{
+  "format": "fix-first/1",
+  "fixFirstVersion": "0.7.0" or null,
+  "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
+               "raised", "duplicatesMerged", "byTool": {"Trivy": 5, ...}, "suppressed",
+               "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
+  "intel":   { "kev": {"version", "cves"} or null,
+               "epss": {"scoreDate", "cves", "threshold"} or null },
+  "findings": [ {
+      "rank", "priority", "severity", "score", "raised",
+      "tool", "ruleId", "message", "location": {"uri", "line"},
+      "package": {"name", "version", "manifest"} or null,
+      "fingerprints": {"fixFirst/v1", "fixFirst/v2"},
+      "cves", "cwes", "owaspTop10": [ {"id", "name"} ],
+      "kev":  {"cve", "dateAdded", "dueDate", "ransomware"} or null,
+      "epss": {"cve", "score", "percentile"} or null,
+      "reasons", "reportedBy",
+      "duplicates": [ {"tool", "ruleId", "severity", "score", "message", "location"} ],
+      "baseline": "new", "disclosed", "raised", "lowered" or "unchanged"   (only with --baseline)
+  } ],
+  "packages": {"schema": 1, "groups": [ ... ]},   (see "Grouping by package")
+  "suppressed": [ ... ]   (only with --include-suppressed)
+}
+```
+
+`package` is set for dependency findings: a CVE or other advisory whose package and version
+fix-first could read from the message. `manifest` is the location's `uri`. With `--baseline`,
+`summary` also has `"baseline": {"findings", "new", "disclosed", "raised", "lowered",
+"unchanged", "fixed"}`, where `findings` is the number in the baseline. A baseline needs the
+`priority` and `kev` of each finding, which every report from this version has; one without
+them stops the run with exit code 3. SARIF output carries these counts, not yet a state
+per result.
+
+`fixFirstVersion` is the fix-first that made the report, or null for a build without a
+version; the text report says it too, as "Ranked by fix-first 0.7.0" in its summary.
+`priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
+the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
+none. `fingerprints` identifies a finding across runs, keyed by version:
+
+- `fixFirst/v1` includes the line of a code finding, so adding a line above the finding
+  changes it.
+- `fixFirst/v2` does not depend on the line, and is the SARIF report's identity (see
+  [stable identity](sarif.md#sarif)). A dependency gets the same value as in v1. Any
+  other finding gets tool, rule and file, plus the scanner's own line-independent identity
+  when it gives one (CodeQL's `primaryLocationLineHash`, or SARIF `fingerprints` such as
+  Semgrep's), and otherwise the message. Findings that are still alike, such as one rule twice
+  in a file with the same message, are numbered by their order in the file. v2 is also what
+  comparing reports will use ([#26](https://github.com/ronkatz72/fix-first/issues/26)).
+
+For example, the known-exploited dependency findings with their KEV due dates:
+
+```bash
+jq -r '.findings[] | select(.kev) | "\(.kev.dueDate)  \(.cves[0])  \(.location.uri)"' report.json
+```
