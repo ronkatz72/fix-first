@@ -48,7 +48,9 @@ inputs:
       organization built and approved. No attestation check is done on it.
     default: ""
   token:
-    description: Token used to check the attestation. Needs no permissions on your repository.
+    description: >
+      Token used to check the attestation, which needs no permissions on your repository, and,
+      with comment: true, to write the pull request comment, which needs pull-requests: write.
     default: ${{ github.token }}
   summary:
     description: >
@@ -56,6 +58,13 @@ inputs:
       findings) on the workflow run's page, true or false. Works without code scanning, so
       also in private repositories without a code scanning license.
     default: "true"
+  comment:
+    description: >
+      Also post the same start of the report as one comment on the pull request, true or false.
+      The comment is updated on every run, never added again. It needs pull-requests: write in
+      the workflow's permissions; a pull request from a fork gets no such token, so there the
+      comment is skipped.
+    default: "false"
 
 outputs:
   report:
@@ -110,6 +119,7 @@ runs:
         OUTPUT: ${{ inputs.output }}
         ARGS: ${{ inputs.args }}
         SUMMARY: ${{ inputs.summary }}
+        COMMENT: ${{ inputs.comment }}
         SCRIPT: ${{ github.action_path }}/fix-first.sh
       run: |
         set -euo pipefail
@@ -117,6 +127,11 @@ runs:
         case "$SUMMARY" in
           true|false) ;;
           *) echo "::error::summary must be true or false, got '$SUMMARY'"; exit 1 ;;
+        esac
+        COMMENT="${COMMENT:-false}"
+        case "$COMMENT" in
+          true|false) ;;
+          *) echo "::error::comment must be true or false, got '$COMMENT'"; exit 1 ;;
         esac
         shopt -s nullglob
         # ** needs bash 4. macOS ships bash 3.2, so there a pattern with ** is an error (below);
@@ -192,9 +207,11 @@ runs:
           echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
         fi
 
-        # The start of the report on the run's page, also when --fail-on failed the run: that
-        # is when it is needed most.
-        if [[ "$SUMMARY" == true && -n "${GITHUB_STEP_SUMMARY:-}" ]] && (( status == 0 || status == 5 )); then
+        # The start of the report on the run's page and, with comment: true, in the pull
+        # request comment, also when --fail-on failed the run: that is when it is needed most.
+        show_summary=false
+        [[ "$SUMMARY" == true && -n "${GITHUB_STEP_SUMMARY:-}" ]] && show_summary=true
+        if [[ "$show_summary" == true || "$COMMENT" == true ]] && (( status == 0 || status == 5 )); then
           report_md="$RUNNER_TEMP/fix-first-summary.md"
           meta="$RUNNER_TEMP/fix-first-summary.meta"
           if [[ "$FORMAT" == markdown && -n "$OUTPUT" ]]; then
@@ -242,7 +259,9 @@ runs:
             # before the 21st finding, or before the unit that would take the page past 60,000
             # characters. $meta gets how many findings were shown, and whether it cut. The path
             # goes through the environment: awk -v would read the backslashes of a Windows path
-            # such as D:\a\_temp as escape sequences.
+            # such as D:\a\_temp as escape sequences. The result is kept in $page, because the
+            # run's page and the comment show the same text.
+            page="$RUNNER_TEMP/fix-first-page.md"
             META="$meta" awk -v max=60000 -v limit=20 '
               function finish() {
                 if (units == 0) return
@@ -257,7 +276,7 @@ runs:
                 isfinding = ($0 ~ /^[0-9]+\. \*\*[A-Z]+\*\*, score /)
               }
               { unit = unit $0 "\n"; usize += length($0) + 1 }
-              END { finish(); print findings + 0, cut + 0 > ENVIRON["META"] }' "$report_md" >> "$GITHUB_STEP_SUMMARY"
+              END { finish(); print findings + 0, cut + 0 > ENVIRON["META"] }' "$report_md" > "$page"
             read -r shown cut < "$meta"
             if (( cut )); then
               # The first list item of the report: "- **25 findings:** ..."
@@ -269,8 +288,62 @@ runs:
                 else
                   echo "The end of the report is cut for size. The full report is in the action's report file."
                 fi
-              } >> "$GITHUB_STEP_SUMMARY"
+              } >> "$page"
             fi
+            if [[ "$show_summary" == true ]]; then cat "$page" >> "$GITHUB_STEP_SUMMARY"; fi
+            if [[ "$COMMENT" == true ]]; then echo "page=$page" >> "$GITHUB_OUTPUT"; fi
           fi
         fi
         exit "$status"
+
+    # The comment is optional and never fails the run: the report is what the action is for, and
+    # a pull request from a fork gets a token that cannot write. The text is the page that the
+    # step above wrote, so every value from a scanner is still in a code span.
+    - name: Comment on the pull request
+      if: ${{ !cancelled() && inputs.comment == 'true' && steps.run.outputs.page != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PAGE: ${{ steps.run.outputs.page }}
+        REPO: ${{ github.repository }}
+        EVENT: ${{ github.event_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        FORK: ${{ github.event.pull_request.head.repo.fork }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$PR_NUMBER" ]]; then
+          echo "fix-first: no pull request comment; this run is not for a pull request"
+          exit 0
+        fi
+        # With the pull_request event, a pull request from a fork runs with a read-only token.
+        # pull_request_target gets a token that can write, so it is tried.
+        if [[ "$EVENT" == pull_request && "$FORK" == true ]]; then
+          echo "fix-first: no pull request comment; a pull request from a fork gets a read-only token"
+          exit 0
+        fi
+        # A hidden first line marks the comment as this action's, so the next run finds it and
+        # updates it. Only a comment written by a bot account counts.
+        export MARKER='<!-- fix-first-report -->'
+        body="$RUNNER_TEMP/fix-first-comment.md"
+        { echo "$MARKER"; cat "$PAGE"; } > "$body"
+        err="$RUNNER_TEMP/fix-first-comment.err"
+        # Inside "if post", set -e is off, so every failing step must return by itself: a failed
+        # list must not end in a second comment.
+        post() {
+          local ids id
+          ids=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+                  --jq '.[] | select(.user.type == "Bot" and (.body | startswith(env.MARKER))) | .id') \
+            || return 1
+          id="${ids%%$'\n'*}"
+          if [[ -n "$id" ]]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$id" -F body=@"$body" > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@"$body" > /dev/null
+          fi
+        }
+        if post 2> "$err"; then
+          echo "fix-first: the pull request comment is up to date"
+        else
+          head -n 5 "$err"
+          echo "::warning::fix-first could not write the pull request comment. The token needs pull-requests: write in the workflow's permissions."
+        fi
