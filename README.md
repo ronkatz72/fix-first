@@ -15,6 +15,26 @@ normalizes the findings into one list, and ranks them by real-world exploitation
 vulnerability is known to be exploited ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))
 and how likely it is to be ([EPSS](https://www.first.org/epss/)).
 
+## Why fix-first
+
+Severity alone does not say where to start. A CVSS score of 7.0 or higher covers about a
+quarter of all published CVEs, while CISA's KEV catalog has added about 1,100 entries since
+mid-2022, out of more than 430,000 CVEs. fix-first reads the SARIF files your scanners write,
+merges them into one list and ranks it by KEV listing and EPSS, so the findings that attackers
+are already using come first.
+
+KEV gains entries every week, so run fix-first on a schedule, not once. In
+[kev-lookback](https://github.com/ronkatz72/kev-lookback), a small analysis of the 1,130 KEV
+entries added since June 2022, 53% were added within a month of the CVE's publication. For
+those, EPSS gave little warning: a week before the listing, only about 2% had a score of 0.1
+or higher. KEV announces a CVE only once it is listed, so the sooner you run fix-first after
+that, the shorter the time a known-exploited vulnerability sits unnoticed in your list.
+
+![How old a CVE was when CISA added it to KEV: 41% within a week, 53% within a month](docs/age_share.png)
+
+fix-first does not know whether a vulnerable component is reachable in your environment, so a
+high rank means "most likely to be attacked", not "exposed here".
+
 ## Quick start: GitHub Action
 
 After your scanners have written their SARIF files, rank them and upload the result to
