@@ -34,9 +34,45 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `version` | the action's release | Release to download. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
 | `summary` | `true` | Show the start of the report on the workflow run's page, as the [Markdown report](output-formats.md#markdown): its summary, the first 10 packages as a table and the first 20 findings. The packages come before the findings, as the report lists them with `--by-package=10`; an `args` with `--by-package` is replaced for the page. A report that is longer is cut between findings, below 60,000 characters, and a last line says how many findings are not shown. This needs no code scanning, so it also works in private repositories without a code scanning license. Every value from a scanner is in a code span, so it cannot add links or images to the page. `false` turns it off. |
+| `comment` | `false` | Also post the same text as one comment on the pull request. The comment is updated on every run, never added again. See [Comment on the pull request](#comment-on-the-pull-request). |
 
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
+
+## Comment on the pull request
+
+With `comment: true` the action posts the start of the report, the same text as the run's page, as
+a comment on the pull request. It writes one comment and updates it on every run, so a pull request
+with ten pushes still has one comment. A hidden first line marks it; the action only updates a
+comment that starts with that line and was written by a bot account.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+
+steps:
+  - uses: ronkatz72/fix-first@<commit SHA>
+    with:
+      sarif: |
+        semgrep.sarif
+        trivy.sarif
+      comment: "true"
+```
+
+- **The workflow needs `pull-requests: write`.** The action uses the `token` input for it, which
+  is the workflow's own token unless you pass another.
+- **A pull request from a fork gets a read-only token** with the `pull_request` event, so there
+  the comment is skipped and the run's page still shows the report. With `pull_request_target`
+  the token can write; think about that before you use the event, as for any workflow that
+  handles a fork's code. In that job, do not check out or run the fork's code: the action only
+  needs the SARIF files, and a job with a write token must not execute what a stranger sent.
+- **A comment that cannot be written is a warning, not a failure.** The report is what the
+  action is for; a missing permission must not turn a build red.
+- Outside a pull request (a push, a schedule) `comment: true` does nothing.
+- The text is cut between findings below 60,000 characters, under the 65,536 that GitHub allows
+  in a comment, and ends with a line that says how many findings are not shown. Every value from a
+  scanner is in a code span, so a finding cannot add a link, an image or an `@name` to the comment.
 
 ## Failing a build
 

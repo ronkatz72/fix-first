@@ -264,6 +264,73 @@ jobs:
           SUMMARY=false GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
           [[ ! -e "$summary" ]] || { echo "::error::summary: false wrote a summary"; exit 1; }
 
+      # The pull request comment, with a fake gh in place of the API: created the first time,
+      # updated after that, skipped where it cannot work, and never the reason a run fails.
+      # The report is the one of the step above (25 findings, one with a hostile message).
+      - name: The action's pull request comment is created once, then updated, and never fails the run
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_JAR: target/fix-first.jar
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+          SARIF: ${{ runner.temp }}/many.sarif
+          FORMAT: sarif
+          OUTPUT: ${{ runner.temp }}/comment-report.sarif
+          ARGS: ""
+          SCRIPT: ${{ github.workspace }}/fix-first.sh
+        run: |
+          mkdir -p "$RUNNER_TEMP/fakebin"
+          cat > "$RUNNER_TEMP/fakebin/gh" <<'FAKE'
+          #!/usr/bin/env bash
+          echo "gh $*" >> "$GH_LOG"
+          if [[ "$*" == *--paginate* ]]; then
+            [[ "${GH_FAIL:-}" == list ]] && { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+            [[ -n "${GH_EXISTING:-}" ]] && echo "$GH_EXISTING"
+            exit 0
+          fi
+          [[ "${GH_FAIL:-}" == write ]] && { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+          for arg in "$@"; do [[ "$arg" == body=@* ]] && cp "${arg#body=@}" "$GH_BODY"; done
+          FAKE
+          chmod +x "$RUNNER_TEMP/fakebin/gh"
+          yq '.runs.steps[1].run' action.yml > "$RUNNER_TEMP/rank.sh"
+          yq '.runs.steps[2].run' action.yml > "$RUNNER_TEMP/comment.sh"
+          export GH_LOG="$RUNNER_TEMP/gh.log" GH_BODY="$RUNNER_TEMP/comment-body.md" REPO=owner/repo
+          export GITHUB_OUTPUT="$RUNNER_TEMP/comment-output.txt" GITHUB_STEP_SUMMARY="$RUNNER_TEMP/comment-summary.md"
+          # The step that ranks keeps the page for the comment, the same text as the run's page.
+          : > "$GITHUB_OUTPUT"
+          COMMENT=true bash "$RUNNER_TEMP/rank.sh"
+          page=$(sed -n 's/^page=//p' "$GITHUB_OUTPUT")
+          [[ -s "$page" ]] || { echo "::error::no page for the comment"; exit 1; }
+          cmp "$page" "$GITHUB_STEP_SUMMARY"
+          # Without comment: true there is no page output.
+          : > "$GITHUB_OUTPUT"
+          bash "$RUNNER_TEMP/rank.sh"
+          ! grep -q '^page=' "$GITHUB_OUTPUT" || { echo "::error::a page output without comment: true"; exit 1; }
+          comment() { PAGE="$page" PATH="$RUNNER_TEMP/fakebin:$PATH" bash "$RUNNER_TEMP/comment.sh"; }
+          # The first run of a pull request creates the comment...
+          : > "$GH_LOG"
+          PR_NUMBER=7 EVENT=pull_request FORK=false comment
+          grep -q 'POST repos/owner/repo/issues/7/comments' "$GH_LOG"
+          [[ $(head -n 1 "$GH_BODY") == '<!-- fix-first-report -->' ]] || { echo "::error::the comment has no marker"; exit 1; }
+          cmp <(tail -n +2 "$GH_BODY") "$page"
+          (( $(wc -c < "$GH_BODY") < 65536 )) || { echo "::error::the comment is too large for GitHub"; exit 1; }
+          # ...the next one updates it, so there is still one comment...
+          : > "$GH_LOG"
+          GH_EXISTING=4242 PR_NUMBER=7 EVENT=pull_request FORK=false comment
+          grep -q 'PATCH repos/owner/repo/issues/comments/4242' "$GH_LOG"
+          ! grep -q 'POST' "$GH_LOG" || { echo "::error::a second comment was added"; exit 1; }
+          # ...a list that fails must not end in a second comment...
+          : > "$GH_LOG"
+          GH_FAIL=list PR_NUMBER=7 EVENT=pull_request FORK=false comment | tee "$RUNNER_TEMP/comment-fail.txt"
+          grep -q '::warning::' "$RUNNER_TEMP/comment-fail.txt"
+          ! grep -q 'POST' "$GH_LOG" || { echo "::error::a failed list led to a new comment"; exit 1; }
+          # ...a write that fails is a warning, not a failure...
+          GH_FAIL=write PR_NUMBER=7 EVENT=pull_request FORK=false comment | grep -q '::warning::'
+          # ...and there is nothing to do outside a pull request, or in one from a fork.
+          : > "$GH_LOG"
+          PR_NUMBER= EVENT=push FORK= comment
+          PR_NUMBER=7 EVENT=pull_request FORK=true comment
+          [[ ! -s "$GH_LOG" ]] || { echo "::error::gh was called where no comment is possible"; exit 1; }
+
       # Same scans, ranked with today's real CISA KEV catalog and EPSS scores, downloaded by
       # the wrapper scripts. The report is shown on the run's summary page. A feed outage
       # must not fail the build, hence continue-on-error; the steps above cover the logic.

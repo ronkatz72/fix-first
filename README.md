@@ -86,7 +86,9 @@ reason in its message, for example *"fix-first: critical (raised from high). In 
 2023-03-10. Found by Trivy."* The action downloads the release jar, checks its signed build
 attestation and fetches today's KEV and EPSS data. It runs on Linux, Windows and macOS runners.
 The start of the report is also shown on the workflow run's page, which needs no code
-scanning: useful in a private repository, where code scanning needs a GitHub license.
+scanning: useful in a private repository, where code scanning needs a GitHub license. With
+`comment: true` it is also posted as one comment on the pull request, updated on every run
+([how](docs/github-action.md#comment-on-the-pull-request)).
 
 For production, pin the action to a full commit SHA rather than a tag. This repository's
 release tags cannot be moved or deleted, but that is a promise you would be taking on trust.
@@ -244,9 +246,8 @@ attestation, which the GitHub Action checks before it runs the jar. The rest is 
 
 ## Status
 
-Active development. Planned: HTML reports, reading formats other than SARIF (starting with
-Sonatype Lifecycle, also called Nexus IQ, policy reports), and posting the report as a pull
-request comment ([#67](https://github.com/ronkatz72/fix-first/issues/67)).
+Active development. Planned: HTML reports, and reading formats other than SARIF (starting with
+Sonatype Lifecycle, also called Nexus IQ, policy reports).
 
 ## License
 

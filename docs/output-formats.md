@@ -57,7 +57,7 @@ they do for the text. The packages are a table, which is easier to scan than lin
   fence, and a value is one line without control characters, as in the text report.
 - **A pipe in a table cell is shown as `¦`**, since a pipe would end the cell.
 - The whole report is written: nothing is cut, and `--by-package=N` shortens only the table. A
-  long report can be longer than the 65,536 characters GitHub allows in a comment. The summary
-  of the action cuts it between findings; cutting it for a comment is still open in
-  [#67](https://github.com/ronkatz72/fix-first/issues/67).
+  long report can be longer than the 65,536 characters GitHub allows in a comment. The action
+  cuts it between findings for the run's page and for the
+  [pull request comment](github-action.md#comment-on-the-pull-request).
 - Lines end with `\n` and the file is UTF-8, on every platform.
