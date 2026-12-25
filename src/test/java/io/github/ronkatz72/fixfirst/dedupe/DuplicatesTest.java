@@ -249,7 +249,9 @@ class DuplicatesTest {
             "'',                              pom.xml,                   false",
             "file:///builds/app/pom.xml,      pom.xml,                   true",
             "file:///builds/app/pom.xml,      /home/runner/app/pom.xml,  false",
-            "file:///builds/app/pom.xml,      app/pom.xml,               true"
+            "file:///builds/app/pom.xml,      app/pom.xml,               true",
+            "//server-a/share/pom.xml,        //server-b/share/pom.xml,  false",
+            "//server-a/share/pom.xml,        //server-a/share/pom.xml,  true"
     })
     void matchesPathsReportedFromDifferentRoots(String a, String b, boolean same) {
         assertEquals(same, Duplicates.samePath(a, b));

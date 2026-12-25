@@ -416,7 +416,18 @@ public final class SarifParser {
                 return raw;
             }
             String path = uri.getPath();
-            return path == null || path.isEmpty() ? raw : path;
+            if (path == null || path.isEmpty()) {
+                return raw;
+            }
+            // file://server/share/pom.xml is a file on another machine. getPath() alone would
+            // give /share/pom.xml, and the same path on two hosts would look like one file, to
+            // duplicate merging and to the baseline. The host stays, in the form of a network
+            // path (//server/share/pom.xml). "localhost" is this machine, as in file:///path.
+            String authority = uri.getAuthority();
+            if (authority != null && !authority.isEmpty() && !"localhost".equalsIgnoreCase(authority)) {
+                return "//" + authority + path;
+            }
+            return path;
         } catch (URISyntaxException e) {
             return raw;
         }
