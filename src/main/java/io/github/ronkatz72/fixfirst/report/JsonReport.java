@@ -27,7 +27,8 @@ import java.util.TreeSet;
 
 /**
  * The report as JSON, for scripts and dashboards. The layout is versioned by the top-level
- * {@code "format"} field and documented in the README; fields are only added within a version.
+ * {@code "format"} field and documented in docs/json-format.md; fields are only added within
+ * a version.
  *
  * <p>Values are written as the scanners gave them, escaped as JSON requires. Unlike the text
  * report, nothing is shortened or cleaned for a terminal: this output is data, and whatever
