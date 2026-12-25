@@ -218,7 +218,7 @@ jobs:
           grep -E "Compared with a baseline of [0-9]+ findings?: [1-9][0-9]* new" "$summary"
 
       # The summary on the run's page: the first 20 findings, and a scanner message that tries
-      # to close the code block or add a link stays inside it. Run directly, to read the file.
+      # to add a link or an image stays in a code span. Run directly, to read the file.
       - name: The action's summary shows the first 20 findings and contains hostile messages
         env:
           FIX_FIRST_OFFLINE: "1"
@@ -239,23 +239,24 @@ jobs:
           GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
           cat "$summary"
           # The built jar has a version in its manifest, and the summary names it.
-          grep -qE "^Ranked by fix-first [0-9]+\.[0-9]+\.[0-9]+$" "$summary"
-          fence=$(grep -m1 -oE '^`{3,}' "$summary")
-          [[ ${#fence} -ge 5 ]] || { echo "::error::the fence must be longer than the message's backtick runs, is '$fence'"; exit 1; }
-          [[ $(grep -cx "$fence" "$summary") == 1 ]] || { echo "::error::the block must close only once"; exit 1; }
-          # The hostile line is between the opening and the closing fence.
-          awk -v f="$fence" 'index($0, f) == 1 { inside = !inside; next } /evil/ { found = inside } END { exit !found }' "$summary"
+          grep -qE '^- Ranked by fix-first `[0-9]+\.[0-9]+\.[0-9]+`$' "$summary"
+          # The hostile message is one code span, with a fence longer than its backtick runs, so
+          # its link, image and mention are shown as text.
+          grep -qE '^ +- Message: `{5,}evil .*`{5,}$' "$summary" || { echo "::error::the hostile message is not in one code span"; exit 1; }
           grep -q "Showing the first 20 of 25 findings" "$summary"
-          if grep -qE '^ *21\. ' "$summary"; then echo "::error::more than 20 findings shown"; exit 1; fi
-          # Very long findings: cut at a line boundary, the block still closes on its own line,
-          # and the note gives how many findings were actually shown.
+          if grep -qE '^21\. ' "$summary"; then echo "::error::more than 20 findings shown"; exit 1; fi
+          [[ $(grep -cE '^ *[0-9]+\. \*\*' "$summary") == 20 ]] || { echo "::error::expected 20 findings"; exit 1; }
+          # Very long findings: cut between findings, never inside one, and the note gives how
+          # many findings were actually shown.
           jq -n '{version: "2.1.0", runs: [{tool: {driver: {name: "Semgrep OSS", rules: []}},
             results: [range(20) | {ruleId: "rule-\(.)", level: "error", message: {text: "finding \(.)"},
               locations: [{physicalLocation: {artifactLocation: {uri: ("src/" + ("d" * 5000) + "/F\(.).java")}, region: {startLine: (. + 1)}}}]}]}]}' > "$SARIF"
           rm "$summary"
           GITHUB_OUTPUT="$RUNNER_TEMP/summary-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
-          [[ $(grep -cx '```' "$summary") == 1 ]] || { echo "::error::the block does not close on its own line"; exit 1; }
           grep -E "Showing the first [0-9]+ of 20 findings" "$summary"
+          # Every finding that is shown has all its lines: it ends with its message.
+          [[ $(grep -cE '^ *[0-9]+\. \*\*' "$summary") == $(grep -cE '^ +- Message: ' "$summary") ]] \
+            || { echo "::error::a finding was cut in the middle"; exit 1; }
           if grep -q "Showing the first 20 of 20" "$summary"; then echo "::error::the size cut was not applied"; exit 1; fi
           (( $(wc -c < "$summary") < 65000 )) || { echo "::error::the summary is too large"; exit 1; }
           # summary: false writes nothing.
