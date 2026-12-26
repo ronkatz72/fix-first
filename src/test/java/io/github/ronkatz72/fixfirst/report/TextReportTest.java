@@ -282,7 +282,7 @@ class TextReportTest {
 
         String out = renderByPackage(true, new RankedFinding(a, Severity.HIGH, null, null, null, null, List.of()));
 
-        assertTrue(out.contains("            fixed versions reported: Trivy none reported\n"), out);
+        assertTrue(hasLine(out, "            fixed versions reported: Trivy none reported"), out);
         assertFalse(out.contains("for 0 of"), "no counts that only repeat it: " + out);
         assertFalse(out.contains("A fixed version closes"), "no fixed version to be careful about: " + out);
     }
