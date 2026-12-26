@@ -20,7 +20,7 @@ does this with the Action. Main writes the baseline as JSON and keeps it as an a
 ```yaml
 - name: Write the baseline
   if: github.ref == 'refs/heads/main'
-  uses: ronkatz72/fix-first@<commit SHA> # v0.8.0
+  uses: ronkatz72/fix-first@<commit SHA> # v0.9.0
   with:
     format: json
     output: ${{ runner.temp }}/fix-first-baseline.json
@@ -52,7 +52,7 @@ the Action with `--baseline` and a failure option:
     else
       echo "args=" >> "$GITHUB_OUTPUT"   # no baseline yet: ranked, not compared
     fi
-- uses: ronkatz72/fix-first@<commit SHA> # v0.8.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.9.0
   with:
     args: ${{ steps.baseline.outputs.args }}
     sarif: scanner.sarif

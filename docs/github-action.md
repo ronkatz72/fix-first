@@ -3,7 +3,7 @@
 In a workflow, after the scanners have written their SARIF files:
 
 ```yaml
-- uses: ronkatz72/fix-first@<commit SHA> # v0.8.0
+- uses: ronkatz72/fix-first@<commit SHA> # v0.9.0
   with:
     sarif: |
       semgrep.sarif
@@ -31,7 +31,7 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `format` | `sarif` | `text`, `json`, `markdown` or `sarif`. |
 | `output` | `fix-first.sarif` | Report file. Empty prints the report to the job log. |
 | `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
-| `version` | the action's release | Release to download. A jar older than the release that added `--run-id`, `--run-date` and `--commit-sha` does not know them: with such a `version` or `jar`, set `run-id` and `commit-sha` to empty strings. |
+| `version` | the action's release | Release to download. A jar older than 0.9.0, which added `--run-id`, `--run-date` and `--commit-sha`, does not know them: with such a `version` or `jar`, set `run-id` and `commit-sha` to empty strings. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
 | `run-id` | the workflow run's id and attempt, such as `51984313310-1` | Recorded in the report as the run that made it (`--run-id`). An empty string leaves it out. |
 | `run-date` | | When the scan ran (`--run-date`), a date or a UTC time. There is no default, because fix-first does not read the clock: pass it from an earlier step if you want it recorded, for example `run-date: ${{ steps.when.outputs.day }}` after a step that writes `day=$(date -u +%F)` to `$GITHUB_OUTPUT`. |
