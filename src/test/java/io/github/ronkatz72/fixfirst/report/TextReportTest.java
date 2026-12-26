@@ -288,6 +288,24 @@ class TextReportTest {
     }
 
     @Test
+    void keepsTheNoteAboutCheckingAFixWhenAnotherScannerNamesAFixedVersion() throws Exception {
+        Finding trivy = new Finding("Trivy", "CVE-2024-0001", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version:",
+                new Location("pom.xml", 0), Set.of(), Set.of("CVE-2024-0001"), false);
+        Finding grype = new Finding("grype", "CVE-2024-0001-lib", Severity.HIGH, null,
+                "A high vulnerability in java-archive package: lib, version 1.0 was found at: /pom.xml",
+                new Location("/pom.xml", 0), Set.of(), Set.of("CVE-2024-0001"), false, null,
+                "Version 1.0 is affected with an available fix in versions 2.15.0");
+
+        String out = renderByPackage(true,
+                new RankedFinding(trivy, Severity.HIGH, null, null, null, null, List.of(), List.of(grype)));
+
+        assertTrue(hasLine(out, "            fixed versions reported: Trivy none reported; grype 2.15.0"), out);
+        assertTrue(hasLine(out, "  A fixed version closes what the scanners found in the installed one."
+                + " No scanner checked the fixed version itself, so scan again after upgrading."), out);
+    }
+
+    @Test
     void saysThatAFixedVersionWasNotCheckedItselfWhenAPackageShowsFixes() throws Exception {
         Finding a = new Finding("Trivy", "CVE-2024-0001", Severity.HIGH, null,
                 "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version: 1.2",
