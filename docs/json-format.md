@@ -10,6 +10,7 @@ only added, never renamed or removed.
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "byTool": {"Trivy": 5, ...}, "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
+  "run":     {"date", "id", "commit"}   (only when --run-date, --run-id or --commit-sha is given)
   "intel":   { "kev": {"version", "cves"} or null,
                "epss": {"scoreDate", "cves", "threshold"} or null },
   "findings": [ {
@@ -39,6 +40,17 @@ per result.
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
 version; the text report says it too, as "Ranked by fix-first 0.8.0" in its summary.
+`run` says where the report came from, as the person or the workflow running fix-first gave it:
+`date` is when the scan ran (`--run-date`), `id` the run (`--run-id`, for example the CI run
+id) and `commit` the commit that was scanned (`--commit-sha`). The part is there only when at
+least one of the three options is given, so a report made without them is the same as before.
+A value that was not given is null. `date` is kept as given, a date such as `2026-12-26` or a UTC
+time such as `2026-12-26T03:00:00Z`. `id` is up to 64 letters, digits and `. _ - : /`, `commit` 40
+or 64 lower case hexadecimal characters; anything else is a usage error. fix-first never fills these
+in itself, not even the date: it does not read the clock, so the same input and options give the
+same report, byte for byte. The text and Markdown reports add one line to the summary, for
+example `Scan run: date 2026-12-26, id 51984313310-1, commit 3bc246f2fc5c` (the commit is
+shortened there, not in JSON).
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:

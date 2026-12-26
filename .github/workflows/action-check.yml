@@ -66,6 +66,10 @@ jobs:
           format: text
           output: report.txt
           sarif: src/test/resources/sarif/trivy.sarif
+          # This job runs the released jar, which can be older than the options the action
+          # passes by default. Remove the two lines once the action's version knows them.
+          run-id: ""
+          commit-sha: ""
 
       # Only the report's first line is checked: what it ranks depends on today's live feeds,
       # and a feed outage must not fail a job that tests the download and the verification.

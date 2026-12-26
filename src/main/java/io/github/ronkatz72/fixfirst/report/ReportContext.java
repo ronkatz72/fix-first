@@ -20,8 +20,11 @@ import java.util.Objects;
  * @param byPackage         how many packages the text or Markdown report lists in its section that groups
  *                          dependency findings by package: 0 for no section, or at most
  *                          {@link #ALL_PACKAGES}. The JSON report always has all of them.
+ * @param run               when the scan ran, which run made it and which commit was scanned, as given
+ *                          by whoever runs fix-first, or null when none of it was given
  */
-public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage) {
+public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage,
+                            RunInfo run) {
 
     /** For {@code byPackage}: every package. */
     public static final int ALL_PACKAGES = Integer.MAX_VALUE;
@@ -30,6 +33,11 @@ public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Basel
         if (byPackage < 0) {
             throw new IllegalArgumentException("byPackage must not be negative, was " + byPackage);
         }
+    }
+
+    /** A run without information about where it came from. */
+    public ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage) {
+        this(includeSuppressed, kev, epss, baseline, byPackage, null);
     }
 
     /** A run that is not compared with an earlier one. */

@@ -74,6 +74,10 @@ public final class JsonReport implements ReportFormat {
         root.put("format", FORMAT);
         // The fix-first that made the report, since ranking and fingerprints can change.
         root.put("fixFirstVersion", version.isEmpty() ? null : version);
+        // Only when given, like "baseline": a report without these options stays as it was.
+        if (context.run() != null) {
+            root.set("run", run(context.run()));
+        }
         ObjectNode summary = summary(active, suppressed.size());
         Baseline baseline = context.baseline();
         if (baseline != null) {
@@ -101,6 +105,15 @@ public final class JsonReport implements ReportFormat {
             }
         }
         return root;
+    }
+
+    /** Where the report came from. A value that was not given is null, so the three keys are always there. */
+    static ObjectNode run(RunInfo run) {
+        ObjectNode node = NODES.objectNode();
+        node.put("date", run.date());
+        node.put("id", run.id());
+        node.put("commit", run.commit());
+        return node;
     }
 
     /**

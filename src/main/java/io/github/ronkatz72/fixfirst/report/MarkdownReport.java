@@ -150,6 +150,9 @@ public final class MarkdownReport implements ReportFormat {
         if (!version.isEmpty()) {
             md.append("- Ranked by fix-first ").append(code(version)).append('\n');
         }
+        if (context.run() != null) {
+            md.append("- Scan run: ").append(code(String.join(", ", context.run().parts()))).append('\n');
+        }
     }
 
     /**

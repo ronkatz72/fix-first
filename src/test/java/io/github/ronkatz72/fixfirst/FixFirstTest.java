@@ -244,6 +244,68 @@ class FixFirstTest {
     }
 
     @Test
+    void runOptionsAddARunPartToTheJsonReportAndNothingElseChanges() throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", fixture("trivy.sarif")));
+        String plain = out.toString(StandardCharsets.UTF_8);
+        assertFalse(new ObjectMapper().readTree(plain).has("run"));
+
+        out.reset();
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--run-date", "2026-12-26", "--run-id=run-7",
+                "--commit-sha", "3bc246f2fc5c0123456789abcdef0123456789ab", fixture("trivy.sarif")));
+        JsonNode root = new ObjectMapper().readTree(out.toByteArray());
+        assertEquals("2026-12-26", root.get("run").get("date").asText());
+        assertEquals("run-7", root.get("run").get("id").asText());
+        com.fasterxml.jackson.databind.node.ObjectNode without = root.deepCopy();
+        without.remove("run");
+        assertEquals(new ObjectMapper().readTree(plain), without, "everything but the run part is as before");
+    }
+
+    @Test
+    void anInvalidRunValueIsAUsageErrorThatNamesTheOptionAndWritesNoReport() throws Exception {
+        for (String[] bad : new String[][] {{"--run-date=tomorrow"}, {"--run-id=has space"},
+                {"--commit-sha=main"}, {"--run-id", "x".repeat(65)}}) {
+            out.reset();
+            err.reset();
+            String[] args = new String[bad.length + 1];
+            System.arraycopy(bad, 0, args, 0, bad.length);
+            args[bad.length] = fixture("trivy.sarif");
+            assertEquals(FixFirst.EXIT_USAGE, run(args), String.join(" ", bad));
+            assertTrue(err.toString(StandardCharsets.UTF_8).startsWith("error: --"), err.toString(StandardCharsets.UTF_8));
+            assertEquals("", out.toString(StandardCharsets.UTF_8), "no report on a usage error");
+        }
+    }
+
+    @Test
+    void aRunOptionGivenTwiceOrWithoutAValueIsAUsageError() throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--run-id", "a", "--run-id", "b", fixture("trivy.sarif")));
+        err.reset();
+        assertEquals(FixFirst.EXIT_USAGE, run("--run-date", "--format", "json", fixture("trivy.sarif")));
+    }
+
+    @Test
+    void helpDescribesTheRunOptions() {
+        assertEquals(FixFirst.EXIT_OK, run("--help"));
+        String help = out.toString(StandardCharsets.UTF_8);
+        assertTrue(help.contains("--run-date VALUE"), help);
+        assertTrue(help.contains("--run-id TEXT"), help);
+        assertTrue(help.contains("--commit-sha SHA"), help);
+    }
+
+    @Test
+    void aReportWithARunPartWorksAsABaselineForTheNextRun(@TempDir Path dir) throws Exception {
+        Path report = dir.resolve("first.json");
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--output", report.toString(),
+                "--run-id", "run-1", fixture("trivy.sarif")));
+        assertTrue(new ObjectMapper().readTree(report.toFile()).has("run"));
+        out.reset();
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--baseline", report.toString(),
+                "--run-id", "run-2", fixture("trivy.sarif")));
+        JsonNode root = new ObjectMapper().readTree(out.toByteArray());
+        assertEquals(0, root.get("summary").get("baseline").get("new").asInt());
+        assertEquals("run-2", root.get("run").get("id").asText());
+    }
+
+    @Test
     void writesSarifToAFile(@TempDir Path dir) throws Exception {
         Path report = dir.resolve("fix-first.sarif");
         assertEquals(FixFirst.EXIT_OK, run("--format=SARIF", "--output", report.toString(),

@@ -31,10 +31,18 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `format` | `sarif` | `text`, `json`, `markdown` or `sarif`. |
 | `output` | `fix-first.sarif` | Report file. Empty prints the report to the job log. |
 | `args` | | Other options, separated by spaces, for example `--epss-threshold 0.2`. Values cannot contain spaces. |
-| `version` | the action's release | Release to download. |
+| `version` | the action's release | Release to download. A jar older than the release that added `--run-id`, `--run-date` and `--commit-sha` does not know them: with such a `version` or `jar`, set `run-id` and `commit-sha` to empty strings. |
 | `jar` | | A jar to run instead, for example one your organization built and approved. Not attested. |
+| `run-id` | the workflow run's id and attempt, such as `51984313310-1` | Recorded in the report as the run that made it (`--run-id`). An empty string leaves it out. |
+| `run-date` | | When the scan ran (`--run-date`), a date or a UTC time. There is no default, because fix-first does not read the clock: pass it from an earlier step if you want it recorded, for example `run-date: ${{ steps.when.outputs.day }}` after a step that writes `day=$(date -u +%F)` to `$GITHUB_OUTPUT`. |
+| `commit-sha` | the commit of the workflow run | Recorded in the report as the commit that was scanned (`--commit-sha`). In a `pull_request` run `github.sha` is the temporary merge commit GitHub builds, not the last commit of the branch; pass `${{ github.event.pull_request.head.sha }}` to record that one. An empty string leaves it out. |
 | `summary` | `true` | Show the start of the report on the workflow run's page, as the [Markdown report](output-formats.md#markdown): its summary, the first 10 packages as a table and the first 20 findings. The packages come before the findings, as the report lists them with `--by-package=10`; an `args` with `--by-package` is replaced for the page. A report that is longer is cut between findings, below 60,000 characters, and a last line says how many findings are not shown. This needs no code scanning, so it also works in private repositories without a code scanning license. Every value from a scanner is in a code span, so it cannot add links or images to the page. `false` turns it off. |
 | `comment` | `false` | Also post the same text as one comment on the pull request. The comment is updated on every run, never added again. See [Comment on the pull request](#comment-on-the-pull-request). |
+
+The command line gives the same report for the same input and options. The action does not by
+default: `run-id` and `commit-sha` are different on every workflow run, so two runs over the same
+SARIF files differ in the `run` part of the report. Set both to empty strings for a report that
+depends only on the findings and on the KEV and EPSS data.
 
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
