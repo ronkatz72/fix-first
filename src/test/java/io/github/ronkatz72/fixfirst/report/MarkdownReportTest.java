@@ -295,6 +295,23 @@ class MarkdownReportTest {
     }
 
     @Test
+    void keepsTheNoteAboutCheckingAFixWhenAnotherScannerNamesAFixedVersion() {
+        Finding trivy = new Finding("Trivy", "CVE-2024-0001", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version:",
+                new Location("pom.xml", 0), Set.of(), Set.of("CVE-2024-0001"), false);
+        Finding grype = new Finding("grype", "CVE-2024-0001-lib", Severity.HIGH, null,
+                "A high vulnerability in java-archive package: lib, version 1.0 was found at: /pom.xml",
+                new Location("/pom.xml", 0), Set.of(), Set.of("CVE-2024-0001"), false, null,
+                "Version 1.0 is affected with an available fix in versions 2.15.0");
+
+        String out = renderByPackage(ReportContext.ALL_PACKAGES,
+                new RankedFinding(trivy, Severity.HIGH, null, null, null, null, List.of(), List.of(grype)));
+
+        assertTrue(out.contains("| `Trivy` none reported; `grype` `2.15.0` |"), out);
+        assertTrue(out.contains("A fixed version closes"), "one scanner names a version: " + out);
+    }
+
+    @Test
     void doesNotMentionFixedVersionsWhenNoPackageShowsAny() {
         String out = renderByPackage(ReportContext.ALL_PACKAGES,
                 dependency("CVE-2024-0001", "org.example:a", Severity.HIGH));
