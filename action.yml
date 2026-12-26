@@ -65,6 +65,27 @@ inputs:
       the workflow's permissions; a pull request from a fork gets no such token, so there the
       comment is skipped.
     default: "false"
+  run-id:
+    description: >
+      Identifier recorded in the report as the run that made it (fix-first's --run-id): letters,
+      digits and . _ - : / up to 64 characters. The default is the workflow run's id and attempt
+      number, such as 51984313310-1. Set it to an empty string to leave it out.
+    default: ${{ github.run_id }}-${{ github.run_attempt }}
+  run-date:
+    description: >
+      When the scan ran, recorded in the report (fix-first's --run-date): a date such as
+      2026-12-26 or a UTC time such as 2026-12-26T03:00:00Z. There is no default: fix-first
+      does not read the clock, so the same input gives the same report. Pass it from an earlier
+      step if you want it recorded.
+    default: ""
+  commit-sha:
+    description: >
+      The commit that was scanned, recorded in the report (fix-first's --commit-sha): 40 or 64
+      lower case hexadecimal characters. The default is the commit of the workflow run. In a
+      pull request run that is the temporary merge commit GitHub builds, not the last commit of
+      the branch; pass github.event.pull_request.head.sha to record that one. Set it to an empty
+      string to leave it out.
+    default: ${{ github.sha }}
 
 outputs:
   report:
@@ -120,6 +141,9 @@ runs:
         ARGS: ${{ inputs.args }}
         SUMMARY: ${{ inputs.summary }}
         COMMENT: ${{ inputs.comment }}
+        RUN_ID: ${{ inputs.run-id }}
+        RUN_DATE: ${{ inputs.run-date }}
+        COMMIT_SHA: ${{ inputs.commit-sha }}
         SCRIPT: ${{ github.action_path }}/fix-first.sh
       run: |
         set -euo pipefail
@@ -196,8 +220,17 @@ runs:
         rm -f "$baseline_copy"
         if [[ -f "$baseline" ]]; then cp "$baseline" "$baseline_copy"; fi
 
+        # Where the report came from. An empty input leaves the value out; the same options go
+        # to the second run below, so the page shows what the report file says.
+        runopts=()
+        [[ -n "$RUN_ID" ]] && runopts+=(--run-id "$RUN_ID")
+        [[ -n "$RUN_DATE" ]] && runopts+=(--run-date "$RUN_DATE")
+        [[ -n "$COMMIT_SHA" ]] && runopts+=(--commit-sha "$COMMIT_SHA")
+
         options=(--format "$FORMAT")
         [[ -n "$OUTPUT" ]] && options+=(--output "$OUTPUT")
+        # ${runopts[@]+...}: empty with all three inputs empty, and bash 3.2 calls that unbound.
+        options+=(${runopts[@]+"${runopts[@]}"})
         # ${extra[@]+...}: extra is empty without args, and bash 3.2 calls that unbound.
         # Exit code 5 (--fail-on) still means the report was written: set the output, then
         # fail the step with fix-first's own code.
@@ -241,7 +274,7 @@ runs:
             # The jar reads KEV and EPSS from the cache the first run filled, so offline means
             # the same data. If this run fails anyway, the log says why instead of staying silent.
             again_status=0
-            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format markdown --by-package=10 ${again[@]+"${again[@]}"} -- "${files[@]}" \
+            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format markdown --by-package=10 ${runopts[@]+"${runopts[@]}"} ${again[@]+"${again[@]}"} -- "${files[@]}" \
               > "$report_md" 2> "$report_md.err" || again_status=$?
             if (( again_status != 0 && again_status != 5 )); then
               echo "fix-first: no summary on the run's page; the Markdown report failed (exit $again_status):"

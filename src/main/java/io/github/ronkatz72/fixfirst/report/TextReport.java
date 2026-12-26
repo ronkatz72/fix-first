@@ -47,7 +47,7 @@ public final class TextReport implements ReportFormat {
     public void write(List<RankedFinding> ranked, ReportContext context, OutputStream out) {
         PrintStream ps = out instanceof PrintStream p ? p : new PrintStream(out, false, StandardCharsets.UTF_8);
         print(ranked, ps, context.includeSuppressed(), context.intelSummary(), FixFirstVersion.get(),
-                context.baseline(), context.byPackage(), context.kevCatalog());
+                context.baseline(), context.byPackage(), context.kevCatalog(), context.run());
         ps.flush();
     }
 
@@ -78,12 +78,12 @@ public final class TextReport implements ReportFormat {
     /** @param version fix-first's version for the summary, or empty when unknown (a dev build) */
     static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
                       String intelSummary, String version) {
-        print(ranked, out, includeSuppressed, intelSummary, version, null, 0, KevCatalog.empty());
+        print(ranked, out, includeSuppressed, intelSummary, version, null, 0, KevCatalog.empty(), null);
     }
 
     private static void print(List<RankedFinding> ranked, PrintStream out, boolean includeSuppressed,
                               String intelSummary, String version, Baseline baseline, int byPackage,
-                              KevCatalog kevCatalog) {
+                              KevCatalog kevCatalog, RunInfo run) {
         List<RankedFinding> active = ranked.stream().filter(r -> !r.finding().suppressed()).toList();
         List<RankedFinding> suppressed = ranked.stream().filter(r -> r.finding().suppressed()).toList();
 
@@ -138,6 +138,11 @@ public final class TextReport implements ReportFormat {
         // Which fix-first made the report: ranking and fingerprints can change between versions.
         if (!version.isEmpty()) {
             out.printf("Ranked by fix-first %s%n", clean(version));
+        }
+        // What the person running fix-first said about the scan. Only when given: fix-first
+        // does not know the time or the run, and does not read the clock.
+        if (run != null) {
+            out.printf("Scan run: %s%n", clean(String.join(", ", run.parts())));
         }
         // Last in the summary: a label for grouping, not part of the ranking.
         String owasp = owaspSummary(active);

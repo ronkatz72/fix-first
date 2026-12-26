@@ -13,6 +13,7 @@ import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import io.github.ronkatz72.fixfirst.report.ReportContext;
 import io.github.ronkatz72.fixfirst.report.ReportFormat;
+import io.github.ronkatz72.fixfirst.report.RunInfo;
 import io.github.ronkatz72.fixfirst.report.SarifReport;
 import io.github.ronkatz72.fixfirst.report.TextReport;
 import io.github.ronkatz72.fixfirst.sarif.SarifParseException;
@@ -108,6 +109,15 @@ public final class FixFirst {
               --fail-on-raised LEVEL With --baseline: exit with 5 if a disclosed or raised
                                      finding has a priority of LEVEL or above.
 
+            Where the report came from (optional; fix-first does not read the clock,
+            so these come from you and the same input gives the same report):
+              --run-date VALUE       When the scan ran: a date such as 2026-12-26 or a UTC
+                                     time such as 2026-12-26T03:00:00Z.
+              --run-id TEXT          An identifier of the run, such as the CI run id: up to
+                                     64 letters, digits and . _ - : /
+              --commit-sha SHA       The commit that was scanned: 40 or 64 lower case
+                                     hexadecimal characters.
+
             Other options:
               --include-suppressed   Also list findings the scanner marked as
                                      suppressed (ignore comments, baselines).
@@ -129,7 +139,7 @@ public final class FixFirst {
 
     private static final List<String> VALUE_OPTIONS =
             List.of("--kev", "--epss", "--epss-threshold", "--format", "--output", "--fail-on",
-                    "--baseline", "--fail-on-new", "--fail-on-raised");
+                    "--baseline", "--fail-on-new", "--fail-on-raised", "--run-date", "--run-id", "--commit-sha");
 
     private FixFirst() {
     }
@@ -254,6 +264,14 @@ public final class FixFirst {
         if (usageError == null && keepPrevious && !values.containsKey("--output")) {
             usageError = "--keep-previous needs --output";
         }
+        RunInfo run = null;
+        if (usageError == null) {
+            try {
+                run = RunInfo.ofOrNull(values.get("--run-date"), values.get("--run-id"), values.get("--commit-sha"));
+            } catch (IllegalArgumentException e) {
+                usageError = e.getMessage();
+            }
+        }
         if (usageError == null && files.isEmpty()) {
             usageError = "no input files";
         }
@@ -326,7 +344,7 @@ public final class FixFirst {
         }
 
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
-        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage);
+        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run);
         if (!values.containsKey("--output")) {
             try {
                 format.write(ranked, context, out);

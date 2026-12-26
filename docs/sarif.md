@@ -26,6 +26,11 @@ action, instead of uploading each scanner's file:
   example `fix-first: critical (raised from high). In CISA KEV since 2023-03-10. Reported by
   Trivy, osv-scanner, grype.` The full ranking data is in each result's `properties`, in the
   JSON report's layout.
+- **Where it came from.** With `--run-date`, `--run-id` or `--commit-sha`, the run's `properties`
+  also have `run` with the three values, as in the [JSON report](json-format.md#json). fix-first
+  does not write `automationDetails`: code scanning takes the upload's category from it (or from
+  the `category` of the upload step), and an id from fix-first there would change which alerts
+  belong together.
 - **The scanner is named.** Code scanning shows every alert as detected by fix-first, so
   the message ends with `Found by Trivy.` (or `Reported by ...` for a merged finding), and
   the rule help says which scanner's rule it is and how its severity was set.
