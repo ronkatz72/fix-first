@@ -223,9 +223,9 @@ runs:
         # Where the report came from. An empty input leaves the value out; the same options go
         # to the second run below, so the page shows what the report file says.
         runopts=()
-        [[ -n "$RUN_ID" ]] && runopts+=(--run-id "$RUN_ID")
-        [[ -n "$RUN_DATE" ]] && runopts+=(--run-date "$RUN_DATE")
-        [[ -n "$COMMIT_SHA" ]] && runopts+=(--commit-sha "$COMMIT_SHA")
+        [[ -n "${RUN_ID:-}" ]] && runopts+=(--run-id "${RUN_ID}")
+        [[ -n "${RUN_DATE:-}" ]] && runopts+=(--run-date "${RUN_DATE}")
+        [[ -n "${COMMIT_SHA:-}" ]] && runopts+=(--commit-sha "${COMMIT_SHA}")
 
         options=(--format "$FORMAT")
         [[ -n "$OUTPUT" ]] && options+=(--output "$OUTPUT")

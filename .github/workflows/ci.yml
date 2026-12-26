@@ -149,8 +149,13 @@ jobs:
           cd src/test/resources/sarif
           java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" --format sarif \
             --kev "$RUNNER_TEMP/fix-first-data/kev.json" --epss "$RUNNER_TEMP/fix-first-data/epss.csv.gz" \
+            --run-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --commit-sha "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/direct.sarif" trivy.sarif gitleaks.sarif grype.sarif
+          # The action adds the run id and the commit by default; the same values here make the
+          # two reports identical, and the default itself is checked on the report.
           cmp "$REPORT" "$RUNNER_TEMP/direct.sarif"
+          [ "$(jq -r '.runs[0].properties.run.id' "$REPORT")" = "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ]
+          [ "$(jq -r '.runs[0].properties.run.commit' "$REPORT")" = "$GITHUB_SHA" ]
           echo "action report: $(jq '.runs[0].results | length' "$REPORT") results, same as the jar"
 
       # The action's own script, run directly so its expected error does not show up as a red
@@ -440,6 +445,7 @@ jobs:
           cd src/test/resources/sarif
           java -jar "$GITHUB_WORKSPACE/target/fix-first.jar" --format sarif \
             --kev "$RUNNER_TEMP/fix-first-data/kev.json" --epss "$RUNNER_TEMP/fix-first-data/epss.csv.gz" \
+            --run-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --commit-sha "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/direct.sarif" trivy.sarif gitleaks.sarif grype.sarif
           cmp "$GITHUB_WORKSPACE/$REPORT" "$RUNNER_TEMP/direct.sarif"
           echo "The action's report on macOS is identical to running the jar."
