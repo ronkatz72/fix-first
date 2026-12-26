@@ -39,6 +39,11 @@ have, and runs on Linux, Windows and macOS runners, all three tested in CI.
 | `summary` | `true` | Show the start of the report on the workflow run's page, as the [Markdown report](output-formats.md#markdown): its summary, the first 10 packages as a table and the first 20 findings. The packages come before the findings, as the report lists them with `--by-package=10`; an `args` with `--by-package` is replaced for the page. A report that is longer is cut between findings, below 60,000 characters, and a last line says how many findings are not shown. This needs no code scanning, so it also works in private repositories without a code scanning license. Every value from a scanner is in a code span, so it cannot add links or images to the page. `false` turns it off. |
 | `comment` | `false` | Also post the same text as one comment on the pull request. The comment is updated on every run, never added again. See [Comment on the pull request](#comment-on-the-pull-request). |
 
+The command line gives the same report for the same input and options. The action does not by
+default: `run-id` and `commit-sha` are different on every workflow run, so two runs over the same
+SARIF files differ in the `run` part of the report. Set both to empty strings for a report that
+depends only on the findings and on the KEV and EPSS data.
+
 The output `report` is the report's path. Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
 
