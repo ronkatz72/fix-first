@@ -281,6 +281,20 @@ class MarkdownReportTest {
     }
 
     @Test
+    void saysOnlyThatNoFixIsReportedWhenTheScannerGivesNoFixedVersionForTheOnlyFinding() {
+        Finding a = new Finding("Trivy", "CVE-2024-0001", Severity.HIGH, null,
+                "Package: org.example:lib\nInstalled Version: 1.0\nFixed Version:",
+                new Location("pom.xml", 0), Set.of(), Set.of("CVE-2024-0001"), false);
+
+        String out = renderByPackage(ReportContext.ALL_PACKAGES,
+                new RankedFinding(a, Severity.HIGH, null, null, null, null, List.of()));
+
+        assertTrue(out.contains("| `Trivy` none reported |"), out);
+        assertFalse(out.contains("for 0 of"), "no counts that only repeat it: " + out);
+        assertFalse(out.contains("A fixed version closes"), "no fixed version to be careful about: " + out);
+    }
+
+    @Test
     void doesNotMentionFixedVersionsWhenNoPackageShowsAny() {
         String out = renderByPackage(ReportContext.ALL_PACKAGES,
                 dependency("CVE-2024-0001", "org.example:a", Severity.HIGH));

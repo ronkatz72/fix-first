@@ -66,6 +66,9 @@ ever says nothing has no entry at all: its absence means that it gave no informa
 there is no fix. Versions from different scanners are listed apart and are not merged, as they
 can differ.
 
+When a scanner says for every finding of a package that there is no fix, the report shows
+`Trivy none reported`, without counts, and leaves out the note about checking a fixed version.
+
 Every vulnerability has its own fixed versions, so `versions` is all the versions that the
 scanner named for any finding of the package, in the order of their numbers (1.9 before 1.10).
 That order does not say which is newest, and fix-first does not say that one upgrade resolves
