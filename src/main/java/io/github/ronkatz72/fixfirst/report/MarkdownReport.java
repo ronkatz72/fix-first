@@ -188,9 +188,10 @@ public final class MarkdownReport implements ReportFormat {
             md.append("\nand ").append(more).append(" more ").append(more == 1 ? "package" : "packages")
                     .append(", all of them are in the JSON report\n");
         }
-        if (shown.stream().anyMatch(g -> !g.fixes().isEmpty())) {
+        if (shown.stream().anyMatch(g -> g.fixes().stream().anyMatch(f -> !f.versions().isEmpty()))) {
             // The scanners looked at the installed version only. A fixed version can have a
             // vulnerability of its own (log4j 2.15.0 had one), so say what the table does not.
+            // Not when no version is shown: there is no fixed version to be careful about.
             md.append("\nA fixed version closes what the scanners found in the installed one."
                     + " No scanner checked the fixed version itself, so scan again after upgrading.\n");
         }
@@ -207,6 +208,12 @@ public final class MarkdownReport implements ReportFormat {
         }
         List<String> parts = new ArrayList<>();
         for (PackageGroups.ScannerFix fix : g.fixes()) {
+            if (fix.versions().isEmpty() && fix.noInformation() == 0) {
+                // The scanner said for every finding that there is no fix. The counts below
+                // would only repeat that ("none (for 0 of 1 finding, none reported for 1)").
+                parts.add(cell(fix.scanner()) + " none reported");
+                continue;
+            }
             int total = fix.withFix() + fix.noFixReported() + fix.noInformation();
             List<String> notes = new ArrayList<>();
             if (fix.withFix() < total) {

@@ -210,9 +210,10 @@ public final class TextReport implements ReportFormat {
             out.printf("  and %d more %s, all of them are in the JSON report%n", more,
                     more == 1 ? "package" : "packages");
         }
-        if (shown.stream().anyMatch(g -> !g.fixes().isEmpty())) {
+        if (shown.stream().anyMatch(g -> g.fixes().stream().anyMatch(f -> !f.versions().isEmpty()))) {
             // The scanners looked at the installed version only. A fixed version can have a
             // vulnerability of its own (log4j 2.15.0 had one), so say what the line does not.
+            // Not when no version is shown: there is no fixed version to be careful about.
             // Not a number and a priority either: the action counts those.
             out.println("  A fixed version closes what the scanners found in the installed one."
                     + " No scanner checked the fixed version itself, so scan again after upgrading.");
@@ -226,6 +227,11 @@ public final class TextReport implements ReportFormat {
      * the line never says that one of them fixes the package.
      */
     private static String fixText(PackageGroups.ScannerFix fix) {
+        if (fix.versions().isEmpty() && fix.noInformation() == 0) {
+            // The scanner said for every finding that there is no fix. The counts below would
+            // only repeat that ("none (for 0 of 1 finding, none reported for 1)").
+            return clean(fix.scanner()) + " none reported";
+        }
         int total = fix.withFix() + fix.noFixReported() + fix.noInformation();
         List<String> notes = new ArrayList<>();
         if (fix.withFix() < total) {
