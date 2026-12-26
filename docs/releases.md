@@ -5,7 +5,7 @@ SHA-256. To check that a jar was built by this repository's release workflow, fr
 and not changed since (needs the [GitHub CLI](https://cli.github.com/)):
 
 ```
-gh attestation verify fix-first-0.8.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
+gh attestation verify fix-first-0.9.0.jar --repo ronkatz72/fix-first --signer-workflow ronkatz72/fix-first/.github/workflows/release.yml
 ```
 
 One line, so it works the same in bash and PowerShell.
@@ -20,13 +20,13 @@ can rebuild a release yourself and compare, without trusting GitHub at all:
 
 ```bash
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git && cd fix-first
-git checkout v0.8.0
+git checkout v0.9.0
 ./mvnw package -DskipTests
 sha256sum target/fix-first.jar        # the same as in the release's SHA256SUMS
 ```
 ```powershell
 git clone -c core.autocrlf=false https://github.com/ronkatz72/fix-first.git; cd fix-first
-git checkout v0.8.0
+git checkout v0.9.0
 .\mvnw.cmd package -DskipTests
 Get-FileHash target\fix-first.jar     # the same as in the release's SHA256SUMS
 ```

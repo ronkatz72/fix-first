@@ -105,7 +105,7 @@ Options:
 | `--output FILE` | Write the report to `FILE` instead of standard output. An existing file is replaced in one step, and only once the new report has been written completely: a failed run leaves the previous one. It may be a fix-first report that is also in the input (skipped as input), but not a scanner's file. |
 | `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. This happens only once the new report has been written; if it then cannot be moved into place, the previous one is moved back, and standard error says where it is. |
 | `--baseline FILE` | Compare with the JSON report of an earlier run. See [comparing with a baseline](baseline.md#comparing-with-a-baseline). |
-| `--run-date VALUE` | Record when the scan ran: a date such as `2026-12-26` or a UTC time such as `2026-12-26T03:00:00Z`. fix-first does not read the clock, so there is no default. See [the `run` part of the JSON report](json-format.md#json). |
+| `--run-date VALUE` | (New in 0.9.0.) Record when the scan ran: a date such as `2026-12-26` or a UTC time such as `2026-12-26T03:00:00Z`. fix-first does not read the clock, so there is no default. See [the `run` part of the JSON report](json-format.md#json). |
 | `--run-id TEXT` | Record an identifier of the run, such as the CI run id: up to 64 letters, digits and `. _ - : /`. |
 | `--commit-sha SHA` | Record the commit that was scanned: 40 or 64 lower case hexadecimal characters. |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |

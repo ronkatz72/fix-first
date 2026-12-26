@@ -6,7 +6,7 @@ only added, never renamed or removed.
 ```text
 {
   "format": "fix-first/1",
-  "fixFirstVersion": "0.8.0" or null,
+  "fixFirstVersion": "0.9.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "byTool": {"Trivy": 5, ...}, "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
@@ -39,7 +39,7 @@ them stops the run with exit code 3. SARIF output carries these counts, not yet 
 per result.
 
 `fixFirstVersion` is the fix-first that made the report, or null for a build without a
-version; the text report says it too, as "Ranked by fix-first 0.8.0" in its summary.
+version; the text report says it too, as "Ranked by fix-first 0.9.0" in its summary.
 `run` says where the report came from, as the person or the workflow running fix-first gave it:
 `date` is when the scan ran (`--run-date`), `id` the run (`--run-id`, for example the CI run
 id) and `commit` the commit that was scanned (`--commit-sha`). The part is there only when at
