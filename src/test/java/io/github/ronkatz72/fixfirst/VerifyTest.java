@@ -355,7 +355,8 @@ class VerifyTest {
 
         verify(craftedReport.toString(), a.toString());
 
-        String shown = output();
+        // println ends a line with the line separator of the system, which is \r\n on Windows.
+        String shown = output().replace("\r\n", "\n");
         assertFalse(shown.contains("\u001b"), shown);
         assertFalse(shown.contains("\r"), shown);
         assertFalse(shown.contains("\u202e"), shown);
