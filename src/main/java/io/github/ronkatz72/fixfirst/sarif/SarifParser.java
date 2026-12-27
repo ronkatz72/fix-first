@@ -167,8 +167,9 @@ public final class SarifParser {
                     }
                 }
             }
-            tools.add(parseRun(run, findings));
-            coverage.add(coverage(tools.get(i), run));
+            String tool = parseRun(run, findings);
+            tools.add(tool);
+            coverage.add(coverage(tool, run));
         }
         return new Parsed(findings, tools, coverage);
     }

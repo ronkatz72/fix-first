@@ -298,6 +298,31 @@ class FixFirstTest {
     }
 
     @Test
+    void theWarningForARunThatFailedAlsoSaysHowManyErrorsItListed(@TempDir Path dir) throws Exception {
+        Path failed = dir.resolve("failed.sarif");
+        Files.writeString(failed, sarifOfARun("Scanner F", "\"results\":[],\"invocations\":[{"
+                + "\"executionSuccessful\":false,\"toolExecutionNotifications\":[{\"level\":\"error\"}]}]"));
+
+        assertEquals(FixFirst.EXIT_OK, run(failed.toString()));
+
+        String warnings = err.toString(StandardCharsets.UTF_8);
+        assertTrue(warnings.contains("Scanner F reports that its run did not succeed and had 1 error, so its"), warnings);
+    }
+
+    @Test
+    void aRunThatSucceededButListsErrorsIsWarnedAboutTheErrors(@TempDir Path dir) throws Exception {
+        Path noisy = dir.resolve("noisy.sarif");
+        Files.writeString(noisy, sarifOfARun("Scanner G", "\"results\":[],\"invocations\":[{"
+                + "\"executionSuccessful\":true,\"toolExecutionNotifications\":[{\"level\":\"error\"},"
+                + "{\"level\":\"error\"}]}]"));
+
+        assertEquals(FixFirst.EXIT_OK, run(noisy.toString()));
+
+        String warnings = err.toString(StandardCharsets.UTF_8);
+        assertTrue(warnings.contains("Scanner G reports that its run had 2 errors, so its"), warnings);
+    }
+
+    @Test
     void theEarlierReportOfFixFirstAmongTheInputIsNotAScannerRun(@TempDir Path dir) throws Exception {
         Path earlier = dir.resolve("earlier.sarif");
         assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", earlier.toString(), fixture("trivy.sarif")));

@@ -343,9 +343,12 @@ public final class FixFirst {
                         }
                         coverage.add(scan);
                         if (scan.reportsProblem()) {
-                            warning(err, arg + ": " + scan.tool() + " reports that its run "
-                                    + (Boolean.FALSE.equals(scan.succeeded()) ? "did not succeed"
-                                    : "had errors") + ", so its results may be incomplete");
+                            String errors = scan.errors() != null && scan.errors() > 0
+                                    ? "had " + scan.errors() + (scan.errors() == 1 ? " error" : " errors") : "";
+                            String problem = Boolean.FALSE.equals(scan.succeeded())
+                                    ? "did not succeed" + (errors.isEmpty() ? "" : " and " + errors) : errors;
+                            warning(err, arg + ": " + scan.tool() + " reports that its run " + problem
+                                    + ", so its results may be incomplete");
                         }
                     }
                 }
