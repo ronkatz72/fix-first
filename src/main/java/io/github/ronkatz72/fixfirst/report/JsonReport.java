@@ -87,6 +87,7 @@ public final class JsonReport implements ReportFormat {
         root.set("summary", summary);
         root.set("intel", intel(context));
         root.set("coverage", coverage(context));
+        root.set("inputs", inputs(context.inputs()));
 
         ArrayNode findings = root.putArray("findings");
         int rank = 1;
@@ -198,6 +199,35 @@ public final class JsonReport implements ReportFormat {
             putInt(node, "artifacts", run.artifacts());
         }
         return list;
+    }
+
+    /**
+     * The hashes of the inputs. A KEV or EPSS file that was not given is null, and a file name that
+     * is not known is null.
+     */
+    static ObjectNode inputs(Inputs inputs) {
+        ObjectNode node = NODES.objectNode();
+        ArrayNode sarif = node.putArray("sarif");
+        for (Inputs.Sarif file : inputs.sarif()) {
+            ObjectNode entry = sarif.addObject();
+            if (file.name() == null) {
+                entry.putNull("name");
+            } else {
+                entry.put("name", file.name());
+            }
+            entry.put("sha256", file.sha256());
+        }
+        putHash(node, "kev", inputs.kev());
+        putHash(node, "epss", inputs.epss());
+        return node;
+    }
+
+    private static void putHash(ObjectNode node, String key, String sha256) {
+        if (sha256 == null) {
+            node.putNull(key);
+        } else {
+            node.putObject(key).put("sha256", sha256);
+        }
     }
 
     private static void putInt(ObjectNode node, String key, Integer value) {

@@ -1,5 +1,7 @@
 package io.github.ronkatz72.fixfirst.intel;
 
+import io.github.ronkatz72.fixfirst.model.HashingInputStream;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.FilterInputStream;
@@ -47,7 +49,7 @@ public final class EpssScores {
      */
     static final int MAX_LINE_CHARS = 1024;
 
-    private static final EpssScores EMPTY = new EpssScores(Map.of(), "", 0);
+    private static final EpssScores EMPTY = new EpssScores(Map.of(), "", 0, null);
 
     /**
      * @param epss       probability of exploitation in the next 30 days, 0.0 - 1.0
@@ -59,11 +61,25 @@ public final class EpssScores {
     private final Map<String, Score> scores;
     private final String scoreDate;
     private final int skipped;
+    private final String sha256;
 
-    private EpssScores(Map<String, Score> scores, String scoreDate, int skipped) {
+    private EpssScores(Map<String, Score> scores, String scoreDate, int skipped, String sha256) {
         this.scores = Map.copyOf(scores);
         this.scoreDate = scoreDate;
         this.skipped = skipped;
+        this.sha256 = sha256;
+    }
+
+    /**
+     * The SHA-256 of the file these scores were read from, as it is on disk (a gzip file is
+     * hashed compressed), in lower case hexadecimal; null for scores that were not read from a file.
+     */
+    public String sha256() {
+        return sha256;
+    }
+
+    private EpssScores withSha256(String hash) {
+        return new EpssScores(scores, scoreDate, skipped, hash);
     }
 
     /** No scores, for runs without EPSS data. */
@@ -103,12 +119,24 @@ public final class EpssScores {
                 throw new IntelLoadException(
                         "EPSS file too large (" + size + " bytes, limit " + maxBytes + "): " + file);
             }
-            try (InputStream raw = new BufferedInputStream(Files.newInputStream(file))) {
-                InputStream content = isGzip(raw) ? new GZIPInputStream(raw) : raw;
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                        new LimitedInputStream(content, maxBytes, file), StandardCharsets.UTF_8))) {
-                    return parse(reader, file);
+            try (InputStream onDisk = Files.newInputStream(file)) {
+                // Hashed before any decompression, so the hash is of the file as it is on disk.
+                HashingInputStream hashed = new HashingInputStream(onDisk);
+                EpssScores parsed;
+                try (InputStream raw = new BufferedInputStream(hashed)) {
+                    InputStream content = isGzip(raw) ? new GZIPInputStream(raw) : raw;
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                            new LimitedInputStream(content, maxBytes, file), StandardCharsets.UTF_8))) {
+                        parsed = parse(reader, file);
+                    }
                 }
+                // What the parser did not need (the end of a gzip file, a trailing newline) is
+                // part of the file too.
+                String hash = hashed.drainToHex(maxBytes);
+                if (hashed.count() > maxBytes) {
+                    throw new IntelLoadException("EPSS file too large (more than " + maxBytes + " bytes): " + file);
+                }
+                return parsed.withSha256(hash);
             }
         } catch (ZipException e) {
             throw new IntelLoadException(file + " is not a valid gzip file: " + e.getMessage(), e);
@@ -162,7 +190,7 @@ public final class EpssScores {
         if (cveColumn < 0) {
             throw new IntelLoadException(file + " is not an EPSS file (no header line)");
         }
-        return new EpssScores(scores, scoreDate, skipped);
+        return new EpssScores(scores, scoreDate, skipped, null);
     }
 
     public Optional<Score> lookup(String cve) {

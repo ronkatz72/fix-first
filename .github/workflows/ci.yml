@@ -153,7 +153,11 @@ jobs:
             --output "$RUNNER_TEMP/direct.sarif" trivy.sarif gitleaks.sarif grype.sarif
           # The action adds the run id and the commit by default; the same values here make the
           # two reports identical, and the default itself is checked on the report.
-          cmp "$REPORT" "$RUNNER_TEMP/direct.sarif"
+          # The action was given files with other names (and folders), so the file names in the
+          # report's "inputs" differ; the hashes are of the same bytes and must be the same.
+          jq -S 'del(.runs[0].properties.inputs.sarif[].name)' "$REPORT" > "$RUNNER_TEMP/action-no-names.sarif"
+          jq -S 'del(.runs[0].properties.inputs.sarif[].name)' "$RUNNER_TEMP/direct.sarif" > "$RUNNER_TEMP/direct-no-names.sarif"
+          cmp "$RUNNER_TEMP/action-no-names.sarif" "$RUNNER_TEMP/direct-no-names.sarif"
           [ "$(jq -r '.runs[0].properties.run.id' "$REPORT")" = "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ]
           [ "$(jq -r '.runs[0].properties.run.commit' "$REPORT")" = "$GITHUB_SHA" ]
           echo "action report: $(jq '.runs[0].results | length' "$REPORT") results, same as the jar"

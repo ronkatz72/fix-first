@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import io.github.ronkatz72.fixfirst.model.HashingInputStream;
+
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,7 +35,7 @@ public final class KevCatalog {
     /** The real catalog is about 2 MB; anything far larger is not a KEV file. */
     public static final long DEFAULT_MAX_BYTES = 50L * 1024 * 1024;
 
-    private static final KevCatalog EMPTY = new KevCatalog(Map.of(), "", 0);
+    private static final KevCatalog EMPTY = new KevCatalog(Map.of(), "", 0, null);
 
     /**
      * One catalog entry.
@@ -49,11 +51,21 @@ public final class KevCatalog {
     private final Map<String, Entry> entries;
     private final String version;
     private final int skipped;
+    private final String sha256;
 
-    private KevCatalog(Map<String, Entry> entries, String version, int skipped) {
+    private KevCatalog(Map<String, Entry> entries, String version, int skipped, String sha256) {
         this.entries = Map.copyOf(entries);
         this.version = version;
         this.skipped = skipped;
+        this.sha256 = sha256;
+    }
+
+    /**
+     * The SHA-256 of the file this catalog was read from, as it is on disk, in lower case
+     * hexadecimal; null for a catalog that was not read from a file.
+     */
+    public String sha256() {
+        return sha256;
     }
 
     /** A catalog with no entries, for runs without KEV data. */
@@ -67,6 +79,7 @@ public final class KevCatalog {
 
     public static KevCatalog load(Path file, long maxBytes) throws IntelLoadException {
         JsonNode root;
+        String sha256;
         try {
             if (!Files.isRegularFile(file)) {
                 throw new IntelLoadException("Not a regular file: " + file);
@@ -77,7 +90,13 @@ public final class KevCatalog {
                         "KEV file too large (" + size + " bytes, limit " + maxBytes + "): " + file);
             }
             try (InputStream in = Files.newInputStream(file)) {
-                root = mapper(maxBytes).readTree(in);
+                // Hashed as it is read, so the hash is of the bytes the catalog is made from.
+                HashingInputStream hashed = new HashingInputStream(in);
+                root = mapper(maxBytes).readTree(hashed);
+                sha256 = hashed.drainToHex(maxBytes);
+                if (hashed.count() > maxBytes) {
+                    throw new IntelLoadException("KEV file too large (more than " + maxBytes + " bytes): " + file);
+                }
             }
         } catch (StreamConstraintsException e) {
             throw new IntelLoadException(file + " is over a limit of the parser: " + e.getOriginalMessage(), e);
@@ -106,7 +125,7 @@ public final class KevCatalog {
                     date(vulnerability.path("dueDate")),
                     "Known".equalsIgnoreCase(vulnerability.path("knownRansomwareCampaignUse").asText(""))));
         }
-        return new KevCatalog(entries, root.path("catalogVersion").asText(""), skipped);
+        return new KevCatalog(entries, root.path("catalogVersion").asText(""), skipped, sha256);
     }
 
     public Optional<Entry> lookup(String cve) {

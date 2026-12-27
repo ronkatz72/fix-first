@@ -25,9 +25,10 @@ import java.util.Objects;
  *                          by whoever runs fix-first, or null when none of it was given
  * @param coverage          what each scanner run says about itself, in the order of the input files
  *                          (empty when no scanner output was read)
+ * @param inputs            the SHA-256 of the scanner files and of the KEV and EPSS files
  */
 public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage,
-                            RunInfo run, List<RunCoverage> coverage) {
+                            RunInfo run, List<RunCoverage> coverage, Inputs inputs) {
 
     /** For {@code byPackage}: every package. */
     public static final int ALL_PACKAGES = Integer.MAX_VALUE;
@@ -37,12 +38,19 @@ public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Basel
             throw new IllegalArgumentException("byPackage must not be negative, was " + byPackage);
         }
         coverage = List.copyOf(Objects.requireNonNull(coverage, "coverage"));
+        Objects.requireNonNull(inputs, "inputs");
+    }
+
+    /** A run without the hashes of its inputs. */
+    public ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage,
+                         RunInfo run, List<RunCoverage> coverage) {
+        this(includeSuppressed, kev, epss, baseline, byPackage, run, coverage, Inputs.none());
     }
 
     /** A run without what the scanners say about their own runs. */
     public ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage,
                          RunInfo run) {
-        this(includeSuppressed, kev, epss, baseline, byPackage, run, List.of());
+        this(includeSuppressed, kev, epss, baseline, byPackage, run, List.of(), Inputs.none());
     }
 
     /** A run without information about where it came from. */
