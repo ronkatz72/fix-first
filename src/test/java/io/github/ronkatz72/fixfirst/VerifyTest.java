@@ -385,4 +385,15 @@ class VerifyTest {
         assertTrue(e.toString(StandardCharsets.UTF_8).contains("Hashing odd[31m name.sarif"),
                 e.toString(StandardCharsets.UTF_8));
     }
+
+    @Test
+    void aReportNestedDeeperThanTheLimitIsAnInputErrorWithAClearMessage() throws Exception {
+        Path deep = dir.resolve("deep.json");
+        Files.writeString(deep, "[".repeat(300) + "]".repeat(300));
+
+        assertEquals(3, verify(deep.toString(), a.toString()));
+
+        assertTrue(errors().contains("is over a limit of the parser"), errors());
+        assertEquals("", output());
+    }
 }

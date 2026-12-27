@@ -1,7 +1,10 @@
 package io.github.ronkatz72.fixfirst;
 
+import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.core.exc.StreamConstraintsException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.github.ronkatz72.fixfirst.model.HashingInputStream;
 import io.github.ronkatz72.fixfirst.report.TextReport;
 import io.github.ronkatz72.fixfirst.sarif.SarifParser;
@@ -51,6 +54,9 @@ final class Verify {
             Exit codes: 0 everything matches, 2 usage error, 3 a file could not be read or the
             report has no input hashes, 6 something is different or missing.
             """;
+
+    /** The same nesting limit as for the scanner files: a report is read with the same care. */
+    private static final int MAX_NESTING_DEPTH = 200;
 
     private static final Pattern HEX_64 = Pattern.compile("[0-9a-f]{64}");
 
@@ -326,9 +332,19 @@ final class Verify {
         if (Files.size(reportFile) > SarifParser.DEFAULT_MAX_BYTES) {
             throw new IOException("the report is too large: " + reportFile);
         }
+        // The limits are enforced while reading, as for the scanner files, so they also hold for a
+        // file that grew after its size was checked.
+        JsonFactory factory = JsonFactory.builder()
+                .streamReadConstraints(StreamReadConstraints.builder()
+                        .maxNestingDepth(MAX_NESTING_DEPTH)
+                        .maxDocumentLength(SarifParser.DEFAULT_MAX_BYTES)
+                        .build())
+                .build();
         JsonNode root;
         try (InputStream in = Files.newInputStream(reportFile)) {
-            root = new ObjectMapper().readTree(in);
+            root = JsonMapper.builder(factory).build().readTree(in);
+        } catch (StreamConstraintsException e) {
+            throw new IOException(reportFile + " is over a limit of the parser: " + e.getOriginalMessage(), e);
         } catch (IOException e) {
             throw new IOException("cannot read " + reportFile + " as JSON: " + e.getMessage(), e);
         }
