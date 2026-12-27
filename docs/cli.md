@@ -149,3 +149,46 @@ OWASP Top 10:2025 categories:
 
 Text4Shell (CVE-2022-42889) has a higher CVSS score than Spring4Shell (CVE-2022-22965), but
 only Spring4Shell is known to be exploited, so it comes first.
+
+## Checking files against a report
+
+(New in 0.10.0.) A report records the SHA-256 of the files it was made from (`inputs`, see the
+[JSON format](json-format.md#json)). `fix-first verify` checks files against those hashes, so a
+report that was kept can be tied to its inputs, for example to the scanner files that were saved as
+artifacts of a CI run:
+
+```
+fix-first verify report.json trivy.sarif gitleaks.sarif --kev kev.json --epss epss.csv.gz
+```
+
+The first argument is the report, JSON or SARIF, written by fix-first 0.10.0 or later. The other
+files are the scanner files, and `--kev` and `--epss` the data files. Each file is hashed the way
+the report's hashes were made: the bytes as they are on disk, a gzip file compressed, no change to
+line endings. The output has one line for each input:
+
+```
+match             trivy.sarif
+different         gitleaks.sarif
+not given         EPSS file
+not in the report extra.sarif
+1 of 4 inputs did not match.
+```
+
+- `match`: the file has the hash that the report records.
+- `different`: a file of that name was given, and its hash is not the recorded one.
+- `not given`: the report lists the input, and no such file was given.
+- `not in the report`: a file was given that the report does not list.
+
+A scanner file is matched with the report's entry of the same file name. When no file has that
+name, an unused file with the same hash is taken, and the line says what it was given as, so a
+copy that was renamed still matches (the GitHub Action, for example, is given other names than the
+original files). Each file is used once, so two files with the same name from different folders are
+matched in the order they are given, as in the report.
+
+The exit code is 0 when everything matches, 6 when something is different or missing, 2 for a
+usage error (including no files to check: nothing is never a success), and 3 when a file cannot be
+read or the report has no input hashes, as with a report made by an older version.
+
+`verify` shows that the files are the ones the report was made from. It does not show that the
+report itself is unchanged: whoever can change the report can change the hashes in it. A scanner
+file that is really called `verify` can be given as `./verify`.

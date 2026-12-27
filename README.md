@@ -221,7 +221,7 @@ scanner had rated HIGH, came first. More in [Demo](docs/demo.md).
 ## Documentation
 
 - [Command line](docs/cli.md): options, environment variables, setup on Windows, running the
-  jar without the scripts
+  jar without the scripts, and `fix-first verify` for checking files against a report's hashes
 - [GitHub Action](docs/github-action.md): inputs, and failing a build
 - [Comparing with a baseline](docs/baseline.md): what is new or more urgent since the last
   run on main
