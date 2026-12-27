@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.HashingInputStream;
 import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.RunCoverage;
 import io.github.ronkatz72.fixfirst.model.Secrets;
@@ -75,19 +76,25 @@ public final class SarifParser {
     }
 
     /**
-     * The findings of a file, the name of the tool of each of its runs, and what each run says
-     * about itself ({@code runs} has one entry for each name in {@code tools}, in the same order).
+     * The findings of a file, the name of the tool of each of its runs, what each run says about
+     * itself ({@code runs} has one entry for each name in {@code tools}, in the same order), and
+     * the SHA-256 of the bytes that were read, in lower case hexadecimal.
      */
-    public record Parsed(List<Finding> findings, List<String> tools, List<RunCoverage> runs) {
+    public record Parsed(List<Finding> findings, List<String> tools, List<RunCoverage> runs, String sha256) {
         public Parsed {
             findings = List.copyOf(findings);
             tools = List.copyOf(tools);
             runs = List.copyOf(runs);
         }
 
-        /** Without what the runs say about themselves. */
+        /** Without a hash. */
+        public Parsed(List<Finding> findings, List<String> tools, List<RunCoverage> runs) {
+            this(findings, tools, runs, null);
+        }
+
+        /** Without what the runs say about themselves, and without a hash. */
         public Parsed(List<Finding> findings, List<String> tools) {
-            this(findings, tools, List.of());
+            this(findings, tools, List.of(), null);
         }
     }
 
@@ -120,8 +127,17 @@ public final class SarifParser {
 
     Parsed parseStream(InputStream in, String sourceName) throws SarifParseException {
         JsonNode root;
+        // The hash is of the bytes given to the parser, not of a second read of the file.
+        HashingInputStream hashed = new HashingInputStream(in);
+        String sha256;
         try {
-            root = mapper.readTree(in);
+            root = mapper.readTree(hashed);
+            // The parser can stop at the end of the document; what follows is part of the file.
+            sha256 = hashed.drainToHex(maxBytes);
+            if (hashed.count() > maxBytes) {
+                throw new SarifParseException(
+                        sourceName + " is too large (more than " + maxBytes + " bytes)");
+            }
         } catch (StreamConstraintsException e) {
             throw new SarifParseException(sourceName + " is over a limit of the parser: " + e.getOriginalMessage(), e);
         } catch (JacksonException e) {
@@ -171,7 +187,7 @@ public final class SarifParser {
             tools.add(tool);
             coverage.add(coverage(tool, run));
         }
-        return new Parsed(findings, tools, coverage);
+        return new Parsed(findings, tools, coverage, sha256);
     }
 
     /**

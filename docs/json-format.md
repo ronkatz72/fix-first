@@ -14,6 +14,8 @@ only added, never renamed or removed.
   "intel":   { "kev": {"version", "cves"} or null,
                "epss": {"scoreDate", "cves", "threshold"} or null },
   "coverage": [ {"tool", "status", "results", "executionSuccessful", "notifications", "artifacts"} ],
+  "inputs":  { "sarif": [ {"name", "sha256"} ],
+               "kev": {"sha256"} or null, "epss": {"sha256"} or null },
   "findings": [ {
       "rank", "priority", "severity", "score", "raised",
       "tool", "ruleId", "message", "location": {"uri", "line"},
@@ -83,6 +85,23 @@ for example `Scanner run: Trivy, status unknown, 0 results, files scanned not re
 no findings, they add a note: if a run is not `completed` it names it and says that nothing here
 shows that it scanned anything, and otherwise it says that `completed` does not mean the whole
 project was scanned. Either way, no findings is not proof of a clean project.
+`inputs` (new in 0.10.0) has the SHA-256 of what the report was made from, so that a report that is
+kept can be checked against the files it came from:
+
+- `sarif` has one entry for each scanner file, in the order given on the command line, with the
+  file's `name` (the file name only, not the folder, so a report does not carry the paths of one
+  machine) and its `sha256`. A report of fix-first among the input is not a scanner file and is not
+  listed. `name` is null for input that is not a file.
+- `kev` and `epss` are `{"sha256": ...}` for the KEV and EPSS files that were used, and null when
+  no such file was given. The hash is of the file as it is on disk: a gzip file is hashed
+  compressed.
+
+A hash is 64 lower case hexadecimal characters of the bytes that were read, without any change
+to line endings, so a file with CRLF line ends has another hash than the same file with LF. It is
+computed while the file is read, so it is of the bytes that were used and not of a second read.
+Changing one byte of a file changes the hash of that file and no other. The same values are in the
+`properties` of the SARIF report (`inputs`). The text and Markdown reports do not show them. The
+format stays `fix-first/1`, since a part was added and none changed.
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:

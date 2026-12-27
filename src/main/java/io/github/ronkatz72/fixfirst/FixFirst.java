@@ -12,6 +12,7 @@ import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
+import io.github.ronkatz72.fixfirst.report.Inputs;
 import io.github.ronkatz72.fixfirst.report.ReportContext;
 import io.github.ronkatz72.fixfirst.report.ReportFormat;
 import io.github.ronkatz72.fixfirst.report.RunInfo;
@@ -312,6 +313,7 @@ public final class FixFirst {
         SarifParser parser = new SarifParser();
         List<Finding> findings = new ArrayList<>();
         List<RunCoverage> coverage = new ArrayList<>();
+        List<Inputs.Sarif> sarifInputs = new ArrayList<>();
         for (String arg : files) {
             try {
                 Path input = Path.of(arg);
@@ -337,6 +339,10 @@ public final class FixFirst {
                 }
                 findings.addAll(scanned);
                 if (!ownReport) {
+                    // Only scanner files: the report of an earlier run among the input is skipped.
+                    Path fileName = input.getFileName();
+                    sarifInputs.add(new Inputs.Sarif(fileName == null ? null : fileName.toString(),
+                            parsed.sha256()));
                     for (RunCoverage scan : parsed.runs()) {
                         if (SarifReport.TOOL_NAME.equals(scan.tool())) {
                             continue;
@@ -362,7 +368,8 @@ public final class FixFirst {
         }
 
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
-        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run, coverage);
+        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run, coverage,
+                new Inputs(sarifInputs, kev.sha256(), epss.sha256()));
         if (!values.containsKey("--output")) {
             try {
                 format.write(ranked, context, out);

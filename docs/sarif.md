@@ -35,6 +35,9 @@ action, instead of uploading each scanner's file:
   entry for each scanner run in the input, as in the [JSON report](json-format.md#json): how many
   results it lists, whether it says it succeeded, its notifications and the files it lists, null
   for whatever it does not report.
+- **What it was made from.** The run's `properties` have `inputs`, with the SHA-256 of each scanner
+  file, of the KEV file and of the EPSS file, exactly as in the [JSON report](json-format.md#json),
+  so a kept report can be checked against the files it came from. Names are file names, without the folder.
 - **The scanner is named.** Code scanning shows every alert as detected by fix-first, so
   the message ends with `Found by Trivy.` (or `Reported by ...` for a merged finding), and
   the rule help says which scanner's rule it is and how its severity was set.
