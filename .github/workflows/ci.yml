@@ -451,8 +451,12 @@ jobs:
             --kev "$RUNNER_TEMP/fix-first-data/kev.json" --epss "$RUNNER_TEMP/fix-first-data/epss.csv.gz" \
             --run-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --commit-sha "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/direct.sarif" trivy.sarif gitleaks.sarif grype.sarif
-          cmp "$GITHUB_WORKSPACE/$REPORT" "$RUNNER_TEMP/direct.sarif"
-          echo "The action's report on macOS is identical to running the jar."
+          # The action was given files with other names (and folders), so the file names in the
+          # report's "inputs" differ; the hashes are of the same bytes and must be the same.
+          jq -S 'del(.runs[0].properties.inputs.sarif[].name)' "$GITHUB_WORKSPACE/$REPORT" > "$RUNNER_TEMP/action-no-names.sarif"
+          jq -S 'del(.runs[0].properties.inputs.sarif[].name)' "$RUNNER_TEMP/direct.sarif" > "$RUNNER_TEMP/direct-no-names.sarif"
+          cmp "$RUNNER_TEMP/action-no-names.sarif" "$RUNNER_TEMP/direct-no-names.sarif"
+          echo "The action's report on macOS is identical to running the jar, apart from the input file names."
 
       # bash 3.2 has no **: the action must say so clearly rather than fail on shopt. Run its
       # script directly, so the expected error is not a red annotation on every run.
