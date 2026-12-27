@@ -58,6 +58,8 @@ final class Verify {
     /** The same nesting limit as for the scanner files: a report is read with the same care. */
     private static final int MAX_NESTING_DEPTH = 200;
 
+    private static final String MATCH = "match";
+
     private static final Pattern HEX_64 = Pattern.compile("[0-9a-f]{64}");
 
     private Verify() {
@@ -195,6 +197,8 @@ final class Verify {
         // Scanner files: the same name first, in order, then the same hash under another name.
         // Each given file is used once, so two files with one name are told apart by their order.
         String[] results = new String[recordedSarif.size()];
+        // Whether an input matched is kept apart from its line, which is only for showing.
+        boolean[] matched = new boolean[recordedSarif.size()];
         for (int i = 0; i < recordedSarif.size(); i++) {
             Recorded recorded = recordedSarif.get(i);
             Given sameName = null;
@@ -206,9 +210,8 @@ final class Verify {
             }
             if (sameName != null) {
                 sameName.used = true;
-                results[i] = sameName.sha256.equals(recorded.sha256())
-                        ? line("match", label(recorded.name()))
-                        : line("different", label(recorded.name()));
+                matched[i] = sameName.sha256.equals(recorded.sha256());
+                results[i] = line(matched[i] ? MATCH : "different", label(recorded.name()));
             }
         }
         for (int i = 0; i < recordedSarif.size(); i++) {
@@ -225,15 +228,16 @@ final class Verify {
             }
             if (sameHash != null) {
                 sameHash.used = true;
-                results[i] = line("match", label(recorded.name()) + "  (given as " + TextReport.clean(sameHash.name) + ")");
+                matched[i] = true;
+                results[i] = line(MATCH, label(recorded.name()) + "  (given as " + TextReport.clean(sameHash.name) + ")");
             } else {
                 results[i] = line("not given", label(recorded.name()));
             }
         }
-        for (String result : results) {
-            lines.add(result);
+        for (int i = 0; i < results.length; i++) {
+            lines.add(results[i]);
             total++;
-            if (!result.startsWith("match")) {
+            if (!matched[i]) {
                 bad++;
             }
         }
@@ -250,7 +254,7 @@ final class Verify {
         for (String status : new String[] {kev, epss}) {
             if (status != null) {
                 total++;
-                if (!"match".equals(status)) {
+                if (!MATCH.equals(status)) {
                     bad++;
                 }
             }
@@ -283,7 +287,7 @@ final class Verify {
         } else if (given == null) {
             status = "not given";
         } else {
-            status = recorded.equals(given) ? "match" : "different";
+            status = recorded.equals(given) ? MATCH : "different";
         }
         lines.add(line(status, label));
         return status;
