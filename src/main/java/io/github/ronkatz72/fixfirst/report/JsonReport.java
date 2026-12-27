@@ -11,6 +11,7 @@ import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.RunCoverage;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
 import io.github.ronkatz72.fixfirst.packages.PackageGroups;
@@ -85,6 +86,7 @@ public final class JsonReport implements ReportFormat {
         }
         root.set("summary", summary);
         root.set("intel", intel(context));
+        root.set("coverage", coverage(context));
 
         ArrayNode findings = root.putArray("findings");
         int rank = 1;
@@ -167,6 +169,41 @@ public final class JsonReport implements ReportFormat {
         }
         owasp.put("none", none);
         return summary;
+    }
+
+    /**
+     * What each scanner run says about itself, one entry for each run of the input, in order. A
+     * part the run does not report is null, which is not the same as zero or as failed.
+     */
+    static ArrayNode coverage(ReportContext context) {
+        ArrayNode list = NODES.arrayNode();
+        for (RunCoverage run : context.coverage()) {
+            ObjectNode node = list.addObject();
+            node.put("tool", run.tool());
+            putInt(node, "results", run.results());
+            if (run.succeeded() == null) {
+                node.putNull("executionSuccessful");
+            } else {
+                node.put("executionSuccessful", run.succeeded());
+            }
+            if (run.errors() == null) {
+                node.putNull("notifications");
+            } else {
+                ObjectNode notifications = node.putObject("notifications");
+                notifications.put("errors", run.errors());
+                notifications.put("warnings", run.warnings());
+            }
+            putInt(node, "artifacts", run.artifacts());
+        }
+        return list;
+    }
+
+    private static void putInt(ObjectNode node, String key, Integer value) {
+        if (value == null) {
+            node.putNull(key);
+        } else {
+            node.put(key, value.intValue());
+        }
     }
 
     private static ObjectNode intel(ReportContext context) {

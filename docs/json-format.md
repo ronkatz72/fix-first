@@ -13,6 +13,7 @@ only added, never renamed or removed.
   "run":     {"date", "id", "commit"}   (only when --run-date, --run-id or --commit-sha is given)
   "intel":   { "kev": {"version", "cves"} or null,
                "epss": {"scoreDate", "cves", "threshold"} or null },
+  "coverage": [ {"tool", "results", "executionSuccessful", "notifications", "artifacts"} ],
   "findings": [ {
       "rank", "priority", "severity", "score", "raised",
       "tool", "ruleId", "message", "location": {"uri", "line"},
@@ -51,6 +52,29 @@ in itself, not even the date: it does not read the clock, so the same input and 
 same report, byte for byte. The text and Markdown reports add one line to the summary, for
 example `Scan run: date 2026-12-26, id 51984313310-1, commit 3bc246f2fc5c` (the commit is
 shortened there, not in JSON).
+`coverage` (new in 0.10.0) has one entry for each scanner run in the input files, in the order of
+the files, and says what the run reports about itself, not what it found. Scanners differ in how
+much they write, and a part that a run does not report is null, which is not the same as zero or
+as a failure:
+
+- `results` is how many results the run lists. It is null when the run has no `results` array,
+  SARIF's way of saying the tool did not report results; an empty array, a scan that found
+  nothing, is 0.
+- `executionSuccessful` is false when any invocation of the run says it did not succeed, true
+  when every invocation says it did, and null otherwise, including a run without `invocations`.
+- `notifications` is `{"errors", "warnings"}`, counted from the tool's execution and
+  configuration notifications (a notification without a level is a warning, as in SARIF), or null
+  when the run lists no notifications.
+- `artifacts` is how many files the run lists in its `artifacts`, or null when it lists none.
+
+Trivy, for example, writes none of the last three, so an empty report from Trivy has
+`"results": 0` and null for the rest: fix-first can say that Trivy found nothing, but not that
+Trivy scanned anything. The part is always there, an empty list when no scanner file was read, and
+fix-first's own reports among the input are not scanner runs. A run that says it did not succeed
+gives a warning on standard error with the name of the file; the exit code is not changed. The
+SARIF report has the same list in the `properties` of its run (`coverage`), not in SARIF's
+`invocations`, which would describe the run of fix-first and not the scanner's. The text and Markdown reports add one line for each run,
+for example `Scanner run: Trivy, 0 results, success not reported, files scanned not reported`.
 `priority` is fix-first's verdict and `severity` the scanner's, both lower case. `score` is
 the scanner's 0 to 10 score, or null when it gave none; `line` is null when the scanner gave
 none. `fingerprints` identifies a finding across runs, keyed by version:

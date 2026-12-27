@@ -24,13 +24,17 @@
 `--format markdown` (new in 0.8.0) writes what the text report says, for a place where Markdown is shown: a
 pull request comment, the summary of a workflow run, a file in a repository. The summary, the
 findings and their order are the same, and `--by-package` and `--include-suppressed` work as
-they do for the text. The packages are a table, which is easier to scan than lines:
+they do for the text. A line for each scanner run (new in 0.10.0) says what the run reports about
+itself, and "not reported" when it does not say, as Trivy does not say whether it scanned
+anything; see [coverage](json-format.md#json). The packages are a table, which is easier to scan
+than lines:
 
 ````markdown
 ## fix-first
 
 - **2 findings:** 1 critical, 1 high, 0 medium, 0 low, 0 info
 - Reported by scanner: `Trivy` 2
+- Scanner run: `Trivy`, 2 results, success not reported, files scanned not reported
 - 🔴 **1 known to be exploited (CISA KEV)**, 0 raised in priority by exploitation data
 
 ### By package

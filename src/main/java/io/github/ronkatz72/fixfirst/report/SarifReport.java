@@ -108,6 +108,9 @@ public final class SarifReport implements ReportFormat {
         ObjectNode full = JsonReport.report(ranked, context);
         properties.set("summary", full.get("summary"));
         properties.set("intel", full.get("intel"));
+        // What each scanner run said about itself, as in the JSON report. Not in SARIF's own
+        // invocations: those describe the run of fix-first, not the scanner's.
+        properties.set("coverage", full.get("coverage"));
         // In the properties, like the summary: SARIF's own places for these values do not fit.
         // automationDetails.id is how code scanning tells uploads apart, and an id here would
         // replace the category the upload step sets. versionControlProvenance needs a repository

@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst.report;
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.RunCoverage;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
 import io.github.ronkatz72.fixfirst.packages.PackageGroups;
@@ -118,6 +119,10 @@ public final class MarkdownReport implements ReportFormat {
             md.append("- Reported by scanner: ").append(String.join(", ", parts))
                     .append(duplicates > 0 ? " (an issue that several scanners reported counts for each)" : "")
                     .append('\n');
+        }
+        for (RunCoverage scan : context.coverage()) {
+            md.append("- Scanner run: ").append(code(scan.tool())).append(", ")
+                    .append(CoverageLines.describe(scan)).append('\n');
         }
         String intel = context.intelSummary();
         if (!intel.isEmpty()) {
