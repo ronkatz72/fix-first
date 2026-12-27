@@ -317,4 +317,31 @@ class VerifyTest {
                 new PrintStream(e, true, StandardCharsets.UTF_8), 1));
         assertTrue(e.toString(StandardCharsets.UTF_8).contains("Hashing a.sarif ("), e.toString(StandardCharsets.UTF_8));
     }
+
+    /** The help text and the docs say the same things: a change to one has to reach the other. */
+    @Test
+    void theHelpTextAndTheDocsNameTheSameStatusesAndExitCodes() throws Exception {
+        Path cli = Path.of("docs", "cli.md");
+        Path formats = Path.of("docs", "output-formats.md");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isRegularFile(cli) && Files.isRegularFile(formats),
+                "run from the project directory");
+        String help = Verify.USAGE;
+        String docs = Files.readString(cli);
+        String exitCodes = Files.readString(formats);
+
+        for (String status : new String[] {"match", "different", "not given", "not in the report"}) {
+            assertTrue(help.contains(status), "help: " + status);
+            assertTrue(docs.contains("`" + status + "`"), "docs/cli.md: " + status);
+        }
+        for (String option : new String[] {"--kev", "--epss", "--help"}) {
+            assertTrue(help.contains(option), "help: " + option);
+        }
+        for (String code : new String[] {"0", "2", "3", String.valueOf(FixFirst.EXIT_VERIFY_MISMATCH)}) {
+            assertTrue(help.contains(code + " "), "help: exit code " + code);
+        }
+        assertTrue(docs.contains("The exit code is 0 when everything matches, "
+                + FixFirst.EXIT_VERIFY_MISMATCH + " when"), "docs/cli.md: exit codes");
+        assertTrue(exitCodes.contains("| " + FixFirst.EXIT_VERIFY_MISMATCH + " |"),
+                "docs/output-formats.md: the table of exit codes");
+    }
 }
