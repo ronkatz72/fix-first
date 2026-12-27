@@ -180,6 +180,7 @@ public final class JsonReport implements ReportFormat {
         for (RunCoverage run : context.coverage()) {
             ObjectNode node = list.addObject();
             node.put("tool", run.tool());
+            node.put("status", run.status().label());
             putInt(node, "results", run.results());
             if (run.succeeded() == null) {
                 node.putNull("executionSuccessful");
@@ -192,6 +193,7 @@ public final class JsonReport implements ReportFormat {
                 ObjectNode notifications = node.putObject("notifications");
                 notifications.put("errors", run.errors());
                 notifications.put("warnings", run.warnings());
+                notifications.put("notes", run.notes());
             }
             putInt(node, "artifacts", run.artifacts());
         }

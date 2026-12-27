@@ -98,6 +98,30 @@ real scans, and contain no real code or secrets.
 | Checkov | Infrastructure as code | Failed checks as `error`. Skipped checks included with a `suppressions` entry. Paths are percent-encoded. |
 | Gitleaks | Secrets | **No level and no score**, so fix-first ranks by credential type. The secret itself is in `region.snippet.text`. |
 
+## What "no findings" can mean
+
+A scanner that finds nothing writes a SARIF file without results, and fix-first reads the same
+empty file whether the scan covered the whole project or none of it. The pilot of a Python project
+was this case: the dependency scanner found no file it could read, and the report said 0 findings.
+fix-first therefore reports what each scanner run says about itself (the `coverage` part, see
+[JSON](json-format.md#json)) and gives every run a status from its own words:
+
+| Status | The run says |
+|---|---|
+| `failed` | its execution did not succeed, or it lists an error notification |
+| `completed` | its execution succeeded and it lists no error notification |
+| `unknown` | nothing about its execution (Trivy writes no `invocations`, so it is always `unknown`) |
+
+The status is the scanner's own statement. `completed` does not say that the whole project was
+covered, and `unknown` is not a failure: nothing is assumed when the SARIF is silent, and the
+exit code does not depend on the status. When a report has no findings, it says that this is not
+proof of a clean project, and names the scanners that did not say that they completed.
+
+What the SARIF cannot tell is whether a scanner that finished found files of the kind it knows.
+Whether it says so depends on the scanner, and Trivy's SARIF does not. That is checked in the
+workflow, for example by counting the packages that went into the scan and failing when the count
+is zero for a project that has a dependency file.
+
 ## How severity is normalized
 
 | Source | Mapping |

@@ -34,7 +34,9 @@ class RunCoverageParserTest {
         assertNull(run.succeeded());
         assertNull(run.errors());
         assertNull(run.warnings());
+        assertNull(run.notes());
         assertNull(run.artifacts());
+        assertEquals(RunCoverage.Status.UNKNOWN, run.status());
     }
 
     @Test
@@ -48,6 +50,7 @@ class RunCoverageParserTest {
         RunCoverage run = coverageOf(run("\"results\":[],\"invocations\":[{\"executionSuccessful\":true}]")).get(0);
 
         assertEquals(Boolean.TRUE, run.succeeded());
+        assertEquals(RunCoverage.Status.COMPLETED, run.status());
     }
 
     @Test
@@ -74,7 +77,9 @@ class RunCoverageParserTest {
 
         assertEquals(2, run.errors());
         assertEquals(2, run.warnings());
+        assertEquals(1, run.notes());
         assertTrue(run.reportsProblem());
+        assertEquals(RunCoverage.Status.FAILED, run.status());
     }
 
     @Test
@@ -85,8 +90,10 @@ class RunCoverageParserTest {
 
         assertEquals(0, empty.errors());
         assertEquals(0, empty.warnings());
+        assertEquals(0, empty.notes());
         assertNull(absent.errors());
         assertNull(absent.warnings());
+        assertNull(absent.notes());
     }
 
     @Test

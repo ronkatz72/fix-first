@@ -294,7 +294,7 @@ class FixFirstTest {
         String warnings = err.toString(StandardCharsets.UTF_8);
         assertTrue(warnings.contains("warning: " + failed + ": Scanner F reports that its run did not succeed"), warnings);
         assertTrue(out.toString(StandardCharsets.UTF_8).lines()
-                .anyMatch(l -> l.startsWith("Scanner run: Scanner F, 0 results, did not succeed")));
+                .anyMatch(l -> l.startsWith("Scanner run: Scanner F, status failed, 0 results")));
     }
 
     @Test

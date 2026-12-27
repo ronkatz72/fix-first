@@ -124,6 +124,10 @@ public final class MarkdownReport implements ReportFormat {
             md.append("- Scanner run: ").append(code(scan.tool())).append(", ")
                     .append(CoverageLines.describe(scan)).append('\n');
         }
+        String noFindings = CoverageLines.noFindingsNote(context.coverage(), active.size(), MarkdownReport::code);
+        if (noFindings != null) {
+            md.append("- ").append(noFindings).append('\n');
+        }
         String intel = context.intelSummary();
         if (!intel.isEmpty()) {
             long inKev = active.stream().filter(RankedFinding::inKev).count();

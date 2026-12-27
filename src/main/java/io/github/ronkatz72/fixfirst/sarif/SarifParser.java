@@ -186,12 +186,14 @@ public final class SarifParser {
         Boolean succeeded = null;
         Integer errors = null;
         Integer warnings = null;
+        Integer notes = null;
         JsonNode invocations = run.path("invocations");
         if (invocations.isArray() && !invocations.isEmpty()) {
             int succeededCount = 0;
             boolean failed = false;
             int errorCount = 0;
             int warningCount = 0;
+            int noteCount = 0;
             boolean notified = false;
             for (JsonNode invocation : invocations) {
                 JsonNode ok = invocation.path("executionSuccessful");
@@ -215,6 +217,8 @@ public final class SarifParser {
                             errorCount++;
                         } else if ("warning".equalsIgnoreCase(level)) {
                             warningCount++;
+                        } else if ("note".equalsIgnoreCase(level)) {
+                            noteCount++;
                         }
                     }
                 }
@@ -227,11 +231,12 @@ public final class SarifParser {
             if (notified) {
                 errors = errorCount;
                 warnings = warningCount;
+                notes = noteCount;
             }
         }
 
         JsonNode artifacts = run.path("artifacts");
-        return new RunCoverage(tool, resultCount, succeeded, errors, warnings,
+        return new RunCoverage(tool, resultCount, succeeded, errors, warnings, notes,
                 artifacts.isArray() ? artifacts.size() : null);
     }
 
