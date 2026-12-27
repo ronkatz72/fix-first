@@ -53,6 +53,10 @@ long-term record:
 - It is reproducible and offline. The jar makes no network connections, and all inputs,
   including the KEV and EPSS data, are files, so the same inputs give the same ranking, also
   in air-gapped environments.
+- It says what a report was made from. The report records the run (date, id and commit), what
+  each scanner run says about itself, so that "no findings" can be told from "nothing was
+  scanned", and the SHA-256 of every input file. `fix-first verify` checks files against those
+  hashes later ([how](docs/cli.md#checking-files-against-a-report)).
 - It treats scanner output as untrusted ([security](docs/security.md)).
 
 ## Quick start: GitHub Action
