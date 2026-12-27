@@ -62,6 +62,8 @@ public final class FixFirst {
     static final int EXIT_OUTPUT_ERROR = 4;
     /** The report was written, and a --fail-on condition was met. */
     static final int EXIT_FAIL_ON = 5;
+    /** {@code verify}: a file differs from the report's hash, or one is missing or extra. */
+    static final int EXIT_VERIFY_MISMATCH = Verify.EXIT_MISMATCH;
 
     private static final String USAGE = """
             Usage: fix-first [options] [--] <file.sarif> [<file.sarif> ...]
@@ -134,6 +136,9 @@ public final class FixFirst {
 
             Options that take a value accept "--kev FILE" and "--kev=FILE".
 
+            To check files against the input hashes that a report records, see
+            "fix-first verify --help".
+
             Exit codes: 0 report written, 2 usage error, 3 an input file could not
             be read, 4 the report could not be written, 5 report written and a
             --fail-on condition was met.
@@ -151,6 +156,11 @@ public final class FixFirst {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
+        // "verify" as the first argument is the command that checks files against a report. A scanner
+        // file that is really called verify can be given as ./verify.
+        if (args.length > 0 && "verify".equals(args[0])) {
+            return Verify.run(java.util.Arrays.copyOfRange(args, 1, args.length), out, err);
+        }
         List<String> files = new ArrayList<>();
         Map<String, String> values = new HashMap<>();
         boolean optionsEnded = false;

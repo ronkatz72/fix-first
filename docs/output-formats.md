@@ -16,6 +16,7 @@
 | 3 | An input file could not be read. |
 | 4 | The report could not be written. |
 | 5 | Report written, and a `--fail-on`, `--fail-on-new` or `--fail-on-raised` condition was met. |
+| 6 | Only for [`fix-first verify`](cli.md#checking-files-against-a-report): a file differs from the report's hash, or one is missing or extra. |
 
 1 is not used: Java exits with 1 on an unexpected error, which should not look like a result.
 
