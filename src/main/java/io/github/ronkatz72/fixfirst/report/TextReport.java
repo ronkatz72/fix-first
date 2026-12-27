@@ -116,6 +116,10 @@ public final class TextReport implements ReportFormat {
         for (RunCoverage scan : coverage) {
             out.printf("Scanner run: %s, %s%n", clean(scan.tool()), CoverageLines.describe(scan));
         }
+        String noFindings = CoverageLines.noFindingsNote(coverage, active.size(), TextReport::clean);
+        if (noFindings != null) {
+            out.printf("Note: %s%n", noFindings);
+        }
         if (!intelSummary.isEmpty()) {
             long inKev = active.stream().filter(RankedFinding::inKev).count();
             long raised = active.stream().filter(RankedFinding::raised).count();
