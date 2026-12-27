@@ -344,4 +344,45 @@ class VerifyTest {
         assertTrue(exitCodes.contains("| " + FixFirst.EXIT_VERIFY_MISMATCH + " |"),
                 "docs/output-formats.md: the table of exit codes");
     }
+
+    @Test
+    void aCraftedNameInTheReportCannotFakeALineOrSendEscapeSequences() throws Exception {
+        ObjectNode crafted = (ObjectNode) new ObjectMapper().readTree(report.toFile());
+        ((ObjectNode) crafted.get("inputs").get("sarif").get(0))
+                .put("name", "a.sarif\nmatch             fake.sarif\u001b[31m\r\u202e");
+        Path craftedReport = dir.resolve("crafted.json");
+        new ObjectMapper().writeValue(craftedReport.toFile(), crafted);
+
+        verify(craftedReport.toString(), a.toString());
+
+        String shown = output();
+        assertFalse(shown.contains("\u001b"), shown);
+        assertFalse(shown.contains("\r"), shown);
+        assertFalse(shown.contains("\u202e"), shown);
+        for (String line : shown.split("\n")) {
+            assertFalse(line.startsWith("match             fake.sarif"), "a faked line: " + line);
+        }
+        assertTrue(shown.contains("a.sarif match fake.sarif[31m"), shown);
+    }
+
+    @Test
+    void aCraftedFileNameIsCleanedInTheAnnouncementAndInTheLines() throws Exception {
+        Path odd;
+        try {
+            odd = dir.resolve("odd\u001b[31m name.sarif");
+            Files.writeString(odd, SCAN_A);
+        } catch (java.nio.file.InvalidPathException | java.io.IOException e) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "this file system does not allow the name");
+            return;
+        }
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        ByteArrayOutputStream e = new ByteArrayOutputStream();
+        Verify.run(new String[] {report.toString(), odd.toString()}, new PrintStream(o, true, StandardCharsets.UTF_8),
+                new PrintStream(e, true, StandardCharsets.UTF_8), 1);
+
+        assertFalse(o.toString(StandardCharsets.UTF_8).contains("\u001b"), o.toString(StandardCharsets.UTF_8));
+        assertFalse(e.toString(StandardCharsets.UTF_8).contains("\u001b"), e.toString(StandardCharsets.UTF_8));
+        assertTrue(e.toString(StandardCharsets.UTF_8).contains("Hashing odd[31m name.sarif"),
+                e.toString(StandardCharsets.UTF_8));
+    }
 }

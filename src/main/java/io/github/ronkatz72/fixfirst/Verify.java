@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ronkatz72.fixfirst.model.HashingInputStream;
+import io.github.ronkatz72.fixfirst.report.TextReport;
 import io.github.ronkatz72.fixfirst.sarif.SarifParser;
 
 import java.io.IOException;
@@ -133,7 +134,7 @@ final class Verify {
             usageError = "no files to check";
         }
         if (usageError != null) {
-            err.println("fix-first verify: " + usageError);
+            err.println("fix-first verify: " + TextReport.clean(usageError));
             err.print(USAGE);
             return FixFirst.EXIT_USAGE;
         }
@@ -156,7 +157,7 @@ final class Verify {
             recordedKev = recordedHash(inputs, "kev");
             recordedEpss = recordedHash(inputs, "epss");
         } catch (IOException e) {
-            err.println("fix-first verify: " + e.getMessage());
+            err.println("fix-first verify: " + TextReport.clean(String.valueOf(e.getMessage())));
             return FixFirst.EXIT_INPUT_ERROR;
         }
 
@@ -177,7 +178,7 @@ final class Verify {
                 givenEpss = sha256Of(Path.of(epssArg), err, announceFromBytes);
             }
         } catch (IOException e) {
-            err.println("fix-first verify: " + e.getMessage());
+            err.println("fix-first verify: " + TextReport.clean(String.valueOf(e.getMessage())));
             return FixFirst.EXIT_INPUT_ERROR;
         }
 
@@ -218,7 +219,7 @@ final class Verify {
             }
             if (sameHash != null) {
                 sameHash.used = true;
-                results[i] = line("match", label(recorded.name()) + "  (given as " + sameHash.name + ")");
+                results[i] = line("match", label(recorded.name()) + "  (given as " + TextReport.clean(sameHash.name) + ")");
             } else {
                 results[i] = line("not given", label(recorded.name()));
             }
@@ -232,7 +233,7 @@ final class Verify {
         }
         for (Given given : givenSarif) {
             if (!given.used) {
-                lines.add(line("not in the report", given.name));
+                lines.add(line("not in the report", TextReport.clean(given.name)));
                 total++;
                 bad++;
             }
@@ -293,8 +294,13 @@ final class Verify {
         return String.format("%-17s %s", status, label);
     }
 
+    /**
+     * Names come from the report and from the command line, so they can hold anything. They are
+     * cleaned like the names in the other reports, so that a crafted name cannot fake a line or
+     * send terminal escape sequences. Matching uses the names as they are.
+     */
     private static String label(String name) {
-        return name == null ? "(a file without a name)" : name;
+        return name == null ? "(a file without a name)" : TextReport.clean(name);
     }
 
     private static String recordedHash(JsonNode inputs, String key) throws IOException {
@@ -346,7 +352,8 @@ final class Verify {
         long size = Files.size(file);
         if (size >= announceFromBytes) {
             // Standard error, so the output that scripts read is the same with or without it.
-            err.println("Hashing " + file.getFileName() + " (" + readableSize(size) + ")...");
+            err.println("Hashing " + TextReport.clean(String.valueOf(file.getFileName())) + " ("
+                    + readableSize(size) + ")...");
         }
         try (InputStream in = Files.newInputStream(file)) {
             HashingInputStream hashed = new HashingInputStream(in);
