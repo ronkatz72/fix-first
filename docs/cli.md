@@ -189,6 +189,12 @@ The exit code is 0 when everything matches, 6 when something is different or mis
 usage error (including no files to check: nothing is never a success), and 3 when a file cannot be
 read or the report has no input hashes, as with a report made by an older version.
 
+Files are read in blocks and not held in memory, so size is no problem, only time: a file of a
+gigabyte takes a few seconds to minutes, depending on the disk. A file of 32 MB or more is announced on
+standard error first (`Hashing big.sarif (1.2 GB)...`), so a wait is not taken for a hang; the output on
+standard output is the same with or without it. `Ctrl+C` stops `verify` at any time, and it never
+changes a file.
+
 `verify` shows that the files are the ones the report was made from. It does not show that the
 report itself is unchanged: whoever can change the report can change the hashes in it. A scanner
 file that is really called `verify` can be given as `./verify`.

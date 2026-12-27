@@ -280,4 +280,41 @@ class VerifyTest {
                 new PrintStream(out), new PrintStream(err)));
         assertFalse(output().isEmpty());
     }
+
+    @Test
+    void aLargeFileIsHashedCorrectlyAndAnnouncedOnStandardErrorOnly() throws Exception {
+        // About 40 MB of valid SARIF: the document, then blanks.
+        Path big = dir.resolve("big.sarif");
+        byte[] blanks = new byte[1024 * 1024];
+        java.util.Arrays.fill(blanks, (byte) ' ');
+        try (java.io.OutputStream os = Files.newOutputStream(big)) {
+            os.write(SCAN_A.getBytes(StandardCharsets.UTF_8));
+            for (int i = 0; i < 40; i++) {
+                os.write(blanks);
+            }
+        }
+        Path bigReport = dir.resolve("big.json");
+        assertEquals(FixFirst.EXIT_OK, FixFirst.run(new String[] {"--format", "json", "--output",
+                bigReport.toString(), big.toString()}, new PrintStream(out), new PrintStream(err)));
+
+        assertEquals(0, verify(bigReport.toString(), big.toString()));
+
+        assertTrue(errors().startsWith("Hashing big.sarif (40.0 MB)..."), errors());
+        assertFalse(output().contains("Hashing"), output());
+        assertTrue(output().contains("The input matches."), output());
+    }
+
+    @Test
+    void smallFilesPrintNothingExtraAndTheLimitForAnnouncingCanBeChanged() {
+        assertEquals(0, verify(report.toString(), a.toString(), b.toString(),
+                "--kev", kev.toString(), "--epss", epss.toString()));
+        assertEquals("", errors());
+
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        ByteArrayOutputStream e = new ByteArrayOutputStream();
+        // Only one of the four inputs is given, so the result is a mismatch; the message is what counts.
+        assertEquals(6, Verify.run(new String[] {report.toString(), a.toString()}, new PrintStream(o),
+                new PrintStream(e, true, StandardCharsets.UTF_8), 1));
+        assertTrue(e.toString(StandardCharsets.UTF_8).contains("Hashing a.sarif ("), e.toString(StandardCharsets.UTF_8));
+    }
 }

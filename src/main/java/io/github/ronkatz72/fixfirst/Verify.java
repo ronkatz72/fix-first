@@ -72,7 +72,17 @@ final class Verify {
         }
     }
 
+    /**
+     * From this size a file is announced on standard error before it is hashed, so that a long
+     * wait is not taken for a hang. Smaller files print nothing extra.
+     */
+    static final long ANNOUNCE_FROM_BYTES = 32L * 1024 * 1024;
+
     static int run(String[] args, PrintStream out, PrintStream err) {
+        return run(args, out, err, ANNOUNCE_FROM_BYTES);
+    }
+
+    static int run(String[] args, PrintStream out, PrintStream err, long announceFromBytes) {
         List<String> positional = new ArrayList<>();
         String kevArg = null;
         String epssArg = null;
@@ -157,13 +167,14 @@ final class Verify {
             for (String file : positional.subList(1, positional.size())) {
                 Path path = Path.of(file);
                 Path fileName = path.getFileName();
-                givenSarif.add(new Given(fileName == null ? file : fileName.toString(), sha256Of(path)));
+                givenSarif.add(new Given(fileName == null ? file : fileName.toString(),
+                        sha256Of(path, err, announceFromBytes)));
             }
             if (kevArg != null) {
-                givenKev = sha256Of(Path.of(kevArg));
+                givenKev = sha256Of(Path.of(kevArg), err, announceFromBytes);
             }
             if (epssArg != null) {
-                givenEpss = sha256Of(Path.of(epssArg));
+                givenEpss = sha256Of(Path.of(epssArg), err, announceFromBytes);
             }
         } catch (IOException e) {
             err.println("fix-first verify: " + e.getMessage());
@@ -271,6 +282,13 @@ final class Verify {
         return status;
     }
 
+    private static String readableSize(long bytes) {
+        double mb = bytes / (1024.0 * 1024.0);
+        return mb >= 1024
+                ? String.format(java.util.Locale.ROOT, "%.1f GB", mb / 1024.0)
+                : String.format(java.util.Locale.ROOT, "%.1f MB", mb);
+    }
+
     private static String line(String status, String label) {
         return String.format("%-17s %s", status, label);
     }
@@ -321,9 +339,14 @@ final class Verify {
         return inputs;
     }
 
-    private static String sha256Of(Path file) throws IOException {
+    private static String sha256Of(Path file, PrintStream err, long announceFromBytes) throws IOException {
         if (!Files.isRegularFile(file)) {
             throw new IOException("not a regular file: " + file);
+        }
+        long size = Files.size(file);
+        if (size >= announceFromBytes) {
+            // Standard error, so the output that scripts read is the same with or without it.
+            err.println("Hashing " + file.getFileName() + " (" + readableSize(size) + ")...");
         }
         try (InputStream in = Files.newInputStream(file)) {
             HashingInputStream hashed = new HashingInputStream(in);
