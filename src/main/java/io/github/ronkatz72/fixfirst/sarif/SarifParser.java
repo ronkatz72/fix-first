@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Location;
+import io.github.ronkatz72.fixfirst.model.RunCoverage;
 import io.github.ronkatz72.fixfirst.model.Secrets;
 import io.github.ronkatz72.fixfirst.model.Severity;
 
@@ -73,11 +74,20 @@ public final class SarifParser {
         this.mapper = JsonMapper.builder(factory).build();
     }
 
-    /** The findings of a file, and the name of the tool of each of its runs. */
-    public record Parsed(List<Finding> findings, List<String> tools) {
+    /**
+     * The findings of a file, the name of the tool of each of its runs, and what each run says
+     * about itself ({@code runs} has one entry for each name in {@code tools}, in the same order).
+     */
+    public record Parsed(List<Finding> findings, List<String> tools, List<RunCoverage> runs) {
         public Parsed {
             findings = List.copyOf(findings);
             tools = List.copyOf(tools);
+            runs = List.copyOf(runs);
+        }
+
+        /** Without what the runs say about themselves. */
+        public Parsed(List<Finding> findings, List<String> tools) {
+            this(findings, tools, List.of());
         }
     }
 
@@ -108,7 +118,7 @@ public final class SarifParser {
         }
     }
 
-    private Parsed parseStream(InputStream in, String sourceName) throws SarifParseException {
+    Parsed parseStream(InputStream in, String sourceName) throws SarifParseException {
         JsonNode root;
         try {
             root = mapper.readTree(in);
@@ -138,6 +148,7 @@ public final class SarifParser {
         // would make the report look cleaner than the scan was.
         List<Finding> findings = new ArrayList<>();
         List<String> tools = new ArrayList<>();
+        List<RunCoverage> coverage = new ArrayList<>();
         for (int i = 0; i < runs.size(); i++) {
             JsonNode run = runs.get(i);
             String where = sourceName + ", run " + (i + 1);
@@ -157,8 +168,70 @@ public final class SarifParser {
                 }
             }
             tools.add(parseRun(run, findings));
+            coverage.add(coverage(tools.get(i), run));
         }
-        return new Parsed(findings, tools);
+        return new Parsed(findings, tools, coverage);
+    }
+
+    /**
+     * What the run says about itself. Each part is null when the run does not say it: a scanner
+     * that writes no {@code invocations}, as Trivy does, has not said whether it succeeded, and
+     * that is not the same as a scan that went well.
+     */
+    static RunCoverage coverage(String tool, JsonNode run) {
+        JsonNode results = run.path("results");
+        Integer resultCount = results.isArray() ? results.size() : null;
+
+        Boolean succeeded = null;
+        Integer errors = null;
+        Integer warnings = null;
+        JsonNode invocations = run.path("invocations");
+        if (invocations.isArray() && !invocations.isEmpty()) {
+            int succeededCount = 0;
+            boolean failed = false;
+            int errorCount = 0;
+            int warningCount = 0;
+            boolean notified = false;
+            for (JsonNode invocation : invocations) {
+                JsonNode ok = invocation.path("executionSuccessful");
+                if (ok.isBoolean()) {
+                    if (ok.booleanValue()) {
+                        succeededCount++;
+                    } else {
+                        failed = true;
+                    }
+                }
+                for (String key : new String[] {"toolExecutionNotifications", "toolConfigurationNotifications"}) {
+                    JsonNode notifications = invocation.path(key);
+                    if (!notifications.isArray()) {
+                        continue;
+                    }
+                    notified = true;
+                    for (JsonNode notification : notifications) {
+                        // SARIF: a notification without a level is a warning.
+                        String level = text(notification.path("level"), "warning");
+                        if ("error".equalsIgnoreCase(level)) {
+                            errorCount++;
+                        } else if ("warning".equalsIgnoreCase(level)) {
+                            warningCount++;
+                        }
+                    }
+                }
+            }
+            if (failed) {
+                succeeded = false;
+            } else if (succeededCount == invocations.size()) {
+                succeeded = true;
+            }
+            if (notified) {
+                errors = errorCount;
+                warnings = warningCount;
+            }
+        }
+
+        JsonNode artifacts = run.path("artifacts");
+        return new RunCoverage(tool, resultCount, succeeded, errors, warnings,
+                artifacts.isArray() ? artifacts.size() : null);
     }
 
     /** Adds the run's findings and returns its tool name. */

@@ -260,6 +260,69 @@ class FixFirstTest {
         assertEquals(new ObjectMapper().readTree(plain), without, "everything but the run part is as before");
     }
 
+    private static String sarifOfARun(String toolName, String runBody) {
+        return "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"" + toolName
+                + "\",\"rules\":[]}}," + runBody + "}]}";
+    }
+
+    @Test
+    void anEmptyScanFromAScannerThatSaysNothingAboutItsRunIsReportedAsZeroResultsAndNothingMore(@TempDir Path dir)
+            throws Exception {
+        Path empty = dir.resolve("empty.sarif");
+        Files.writeString(empty, sarifOfARun("Scanner A", "\"results\":[]"));
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", empty.toString()));
+        JsonNode coverage = new ObjectMapper().readTree(out.toByteArray()).get("coverage");
+
+        assertEquals(1, coverage.size());
+        assertEquals("Scanner A", coverage.get(0).get("tool").asText());
+        assertEquals(0, coverage.get(0).get("results").asInt());
+        assertTrue(coverage.get(0).get("executionSuccessful").isNull());
+        assertTrue(coverage.get(0).get("artifacts").isNull());
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aRunThatSaysItDidNotSucceedIsWarnedAboutNamingTheFileAndTheRunStillPasses(@TempDir Path dir)
+            throws Exception {
+        Path failed = dir.resolve("failed.sarif");
+        Files.writeString(failed, sarifOfARun("Scanner F",
+                "\"results\":[],\"invocations\":[{\"executionSuccessful\":false}]"));
+
+        assertEquals(FixFirst.EXIT_OK, run(failed.toString()));
+
+        String warnings = err.toString(StandardCharsets.UTF_8);
+        assertTrue(warnings.contains("warning: " + failed + ": Scanner F reports that its run did not succeed"), warnings);
+        assertTrue(out.toString(StandardCharsets.UTF_8).lines()
+                .anyMatch(l -> l.startsWith("Scanner run: Scanner F, 0 results, did not succeed")));
+    }
+
+    @Test
+    void theEarlierReportOfFixFirstAmongTheInputIsNotAScannerRun(@TempDir Path dir) throws Exception {
+        Path earlier = dir.resolve("earlier.sarif");
+        assertEquals(FixFirst.EXIT_OK, run("--format", "sarif", "--output", earlier.toString(), fixture("trivy.sarif")));
+        out.reset();
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", earlier.toString(), fixture("trivy.sarif")));
+        JsonNode coverage = new ObjectMapper().readTree(out.toByteArray()).get("coverage");
+
+        assertEquals(1, coverage.size());
+        assertEquals("Trivy", coverage.get(0).get("tool").asText());
+    }
+
+    @Test
+    void aJsonReportWithCoverageWorksAsABaselineForTheNextRun(@TempDir Path dir) throws Exception {
+        Path baseline = dir.resolve("baseline.json");
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--output", baseline.toString(), fixture("trivy.sarif")));
+        out.reset();
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline.toString(), "--fail-on-new", "info",
+                fixture("trivy.sarif")));
+        assertEquals("", err.toString(StandardCharsets.UTF_8));
+    }
+
     @Test
     void anInvalidRunValueIsAUsageErrorThatNamesTheOptionAndWritesNoReport() throws Exception {
         for (String[] bad : new String[][] {{"--run-date=tomorrow"}, {"--run-id=has space"},

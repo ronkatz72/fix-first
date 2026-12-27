@@ -31,6 +31,10 @@ action, instead of uploading each scanner's file:
   does not write `automationDetails`: code scanning takes the upload's category from it (or from
   the `category` of the upload step), and an id from fix-first there would change which alerts
   belong together.
+- **What each scanner run said about itself.** The run's `properties` have `coverage`, one
+  entry for each scanner run in the input, as in the [JSON report](json-format.md#json): how many
+  results it lists, whether it says it succeeded, its notifications and the files it lists, null
+  for whatever it does not report.
 - **The scanner is named.** Code scanning shows every alert as detected by fix-first, so
   the message ends with `Found by Trivy.` (or `Reported by ...` for a merged finding), and
   the rule help says which scanner's rule it is and how its severity was set.

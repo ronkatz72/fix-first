@@ -2,6 +2,7 @@ package io.github.ronkatz72.fixfirst.report;
 
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
+import io.github.ronkatz72.fixfirst.model.RunCoverage;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -22,9 +23,11 @@ import java.util.Objects;
  *                          {@link #ALL_PACKAGES}. The JSON report always has all of them.
  * @param run               when the scan ran, which run made it and which commit was scanned, as given
  *                          by whoever runs fix-first, or null when none of it was given
+ * @param coverage          what each scanner run says about itself, in the order of the input files
+ *                          (empty when no scanner output was read)
  */
 public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage,
-                            RunInfo run) {
+                            RunInfo run, List<RunCoverage> coverage) {
 
     /** For {@code byPackage}: every package. */
     public static final int ALL_PACKAGES = Integer.MAX_VALUE;
@@ -33,6 +36,13 @@ public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Basel
         if (byPackage < 0) {
             throw new IllegalArgumentException("byPackage must not be negative, was " + byPackage);
         }
+        coverage = List.copyOf(Objects.requireNonNull(coverage, "coverage"));
+    }
+
+    /** A run without what the scanners say about their own runs. */
+    public ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage,
+                         RunInfo run) {
+        this(includeSuppressed, kev, epss, baseline, byPackage, run, List.of());
     }
 
     /** A run without information about where it came from. */

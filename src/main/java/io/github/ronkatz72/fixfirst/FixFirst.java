@@ -7,6 +7,7 @@ import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.intel.IntelLoadException;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.RunCoverage;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
 import io.github.ronkatz72.fixfirst.prioritize.Prioritizer;
@@ -310,6 +311,7 @@ public final class FixFirst {
 
         SarifParser parser = new SarifParser();
         List<Finding> findings = new ArrayList<>();
+        List<RunCoverage> coverage = new ArrayList<>();
         for (String arg : files) {
             try {
                 Path input = Path.of(arg);
@@ -334,6 +336,19 @@ public final class FixFirst {
                     warning(err, "skipped the fix-first results in " + arg);
                 }
                 findings.addAll(scanned);
+                if (!ownReport) {
+                    for (RunCoverage scan : parsed.runs()) {
+                        if (SarifReport.TOOL_NAME.equals(scan.tool())) {
+                            continue;
+                        }
+                        coverage.add(scan);
+                        if (scan.reportsProblem()) {
+                            warning(err, arg + ": " + scan.tool() + " reports that its run "
+                                    + (Boolean.FALSE.equals(scan.succeeded()) ? "did not succeed"
+                                    : "had errors") + ", so its results may be incomplete");
+                        }
+                    }
+                }
             } catch (SarifParseException e) {
                 error(err, e.getMessage());
                 return EXIT_INPUT_ERROR;
@@ -344,7 +359,7 @@ public final class FixFirst {
         }
 
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
-        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run);
+        ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run, coverage);
         if (!values.containsKey("--output")) {
             try {
                 format.write(ranked, context, out);
