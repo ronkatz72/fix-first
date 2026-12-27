@@ -206,5 +206,12 @@ class CoverageReportTest {
         assertThrows(IllegalArgumentException.class, () -> new RunCoverage("x", -1, null, null, null, null, null));
         assertThrows(IllegalArgumentException.class, () -> new RunCoverage("x", 0, null, 1, null, null, null));
         assertThrows(IllegalArgumentException.class, () -> new RunCoverage("x", 0, null, null, null, null, -1));
+        assertThrows(IllegalArgumentException.class, () -> new RunCoverage("x", 0, null, 0, 0, -1, null));
+        assertThrows(IllegalArgumentException.class, () -> new RunCoverage("x", 0, null, 1, 1, null, null),
+                "errors and warnings without notes");
+        assertThrows(IllegalArgumentException.class, () -> new RunCoverage("x", 0, null, null, null, 1, null),
+                "notes without errors and warnings");
+        assertThrows(IllegalArgumentException.class, () -> new RunCoverage("x", 0, null, null, 0, 0, null),
+                "warnings and notes without errors");
     }
 }
