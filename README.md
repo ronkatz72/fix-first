@@ -28,8 +28,11 @@ are already using come first.
 KEV gains entries every week, so run fix-first on a schedule. In
 [kev-lookback](https://github.com/ronkatz72/kev-lookback), a small analysis of the 1,130 KEV
 entries added since June 2022, 53% were added within a month of the CVE's publication. For
-those, EPSS gave little warning: a week before the listing, only about 2% had a score of 0.1
-or higher. KEV tells you about a CVE only after the listing, so the more often fix-first runs,
+those, EPSS had little to say: of the 466 added within a week of publication, only 3 had a score
+a week earlier, because the CVE was usually not yet public, and of the 130 added 8 to 30 days
+after publication, 10% of those with a score had 0.1 or higher
+([write-up](https://www.linkedin.com/pulse/how-much-warning-does-epss-give-before-cve-reaches-kev-ron-katz-xay8e)).
+KEV tells you about a CVE only after the listing, so the more often fix-first runs,
 the less time a known-exploited vulnerability sits unnoticed in your list.
 
 ![How old a CVE was when CISA added it to KEV: 41% within a week, 53% within a month](docs/age_share.png)
