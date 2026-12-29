@@ -222,7 +222,9 @@ runs:
             --baseline=*) baseline="${extra[i]#*=}" ;;
           esac
         done
-        baseline_copy="$RUNNER_TEMP/fix-first-baseline.json"
+        # A name of its own: a baseline that the workflow keeps in $RUNNER_TEMP must not be the
+        # file that is removed here.
+        baseline_copy="$RUNNER_TEMP/fix-first-action-baseline-copy.json"
         rm -f "$baseline_copy"
         if [[ -f "$baseline" ]]; then cp "$baseline" "$baseline_copy"; fi
 
