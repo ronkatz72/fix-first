@@ -619,6 +619,29 @@ jobs:
         run: |
           cat "report dir/fix first.txt"
           grep -q "1 known to be exploited (CISA KEV)" "report dir/fix first.txt"
+          # A baseline for the next step, made with the same data.
+          java -jar target/fix-first.jar --format json --kev src/test/resources/intel/kev.json \
+            --epss src/test/resources/intel/epss.csv --output windows-baseline.json "My Scans/sub dir/trivy scan.sarif"
+
+      # jq on Windows writes CRLF, which must not end up in the changed output.
+      - name: Run the action with a baseline
+        id: compared
+        uses: ./
+        env:
+          FIX_FIRST_OFFLINE: "1"
+        with:
+          jar: target/fix-first.jar
+          format: json
+          output: windows-report.json
+          sarif: My Scans/**/*.sarif
+          args: --baseline windows-baseline.json
+
+      - name: Check the changed output
+        shell: bash
+        env:
+          CHANGED: ${{ steps.compared.outputs.changed }}
+        run: |
+          [[ "$CHANGED" == false ]] || { echo "::error::expected changed=false, got '$CHANGED'"; exit 1; }
 
       # The download path under Windows PowerShell 5.1. A feed outage must not fail the build.
       - name: Live download with Windows PowerShell 5.1

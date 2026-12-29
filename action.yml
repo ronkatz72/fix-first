@@ -296,6 +296,7 @@ runs:
             else
               value=$(jq -r '(.summary // .runs[0].properties.summary).baseline
                 | if has("changed") then .changed else (.new + .disclosed + .raised > 0) end' "$compare" 2> /dev/null || true)
+              value="${value%$'\r'}"   # jq on Windows ends its lines with CRLF
               case "$value" in
                 true|false) changed="$value" ;;
                 *) echo "::warning::fix-first could not read the comparison from its own report." ;;

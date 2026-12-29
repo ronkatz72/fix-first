@@ -15,25 +15,26 @@ finding comes from the weekly scan, which finds new code and new advisories.
 - One workflow, `scan.yml`, with two cron lines. GitHub puts the line that fired in
   `github.event.schedule`, and the job compares it with the weekly one. Pushes, pull requests
   and manual runs scan.
-- Both paths save two artifacts: `fix-first-scan` (the scanner SARIF files and the date they
-  ran) and `fix-first-baseline` (the JSON report). A re-rank saves the same scan again, so the
+- Both paths save two artifacts: `fix-first-scan` (the scanner SARIF files, the date they ran
+  and the commit they scanned) and `fix-first-baseline` (the JSON report). A re-rank saves the same scan again, so the
   next run finds it.
-- Each run compares with the report of the last earlier run on `main` that saved one, so a
-  change is reported once. It finds that run with `gh run list`, the way
-  [baseline.md](baseline.md#in-github-actions) does, and the job needs `actions: read`.
-- Only runs on `refs/heads/main` save artifacts. A pull request is compared with the report and
-  never replaces it.
-- The alert is a failed run: the Rank step uses `--fail-on-raised critical`, and a CVE that
-  joined KEV counts as critical. Exit code 5 means the report was written, so the workflow
+- Each run compares with the report of the last earlier run on `main` that saved both, so a
+  change is reported once. It finds that run with `gh run list`, and the job needs
+  `actions: read`. Runs on the same branch wait for each other (`concurrency`).
+- Only runs on `refs/heads/main` save artifacts, and only artifacts of `push`, `schedule` and
+  `workflow_dispatch` runs are read. The second rule is the one that protects the report: a pull
+  request can change the workflow file, so it can remove the first one.
+- The alert is a failed run: the Rank step uses `--fail-on-new high --fail-on-raised high`.
+  The second level also covers `disclosed`, and a CVE that joined KEV counts as critical. Exit code 5 means the report was written, so the workflow
   saves it first and fails afterwards in a step named `Alert, a finding is new or more
   urgent`. A failed step with another name is a real failure. The run's summary page says what
   changed.
 - The scan has an age limit. A re-rank of a scan older than `MAX_SCAN_AGE_DAYS` (10) fails, so
-  a weekly scan that stopped is noticed, and the 90 days that GitHub keeps artifacts are never
-  reached unseen. The date the scanners ran is stored in `scan/scanned-at.txt` and passed as
+  weekly scans that fail while the daily runs go on are noticed. It cannot notice that the whole
+  workflow stopped (see [Limits](#limits)). The date the scanners ran is stored in `scan/scanned-at.txt` and passed as
   `run-date`, so the report says when its scan was made.
-- An empty `gh run list` means a first run: the run is ranked and not compared. A permission
-  or API error fails the job instead, because it must never look like a first run. A re-rank
+- With no earlier run the run is ranked and not compared. The same happens, with a warning, when
+  none of the last 30 runs of each kind saved a report. A permission or API error fails the job instead, because it must never look like a first run. A re-rank
   with nothing stored fails with a message that says to run the workflow once on `main`.
 
 ## The workflow
@@ -63,6 +64,14 @@ permissions:
   contents: read
   actions: read
 
+# One run at a time for each branch or pull request. A re-rank that starts while a push is still
+# being scanned would store the older scan again, and the next run would use that one. queue: max
+# lets every run wait its turn; the default cancels a waiting run when another one arrives.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   rank:
     runs-on: ubuntu-latest
@@ -79,6 +88,12 @@ jobs:
         if: env.RERANK != 'true'
         with:
           persist-credentials: false
+
+      # Neither Trivy nor fix-first makes the folder of its output file. After the checkout,
+      # which empties the workspace.
+      - name: Make the output folders
+        id: folders
+        run: mkdir -p scan "$RUNNER_TEMP/report"
 
       - name: Scan
         if: env.RERANK != 'true'
@@ -98,24 +113,35 @@ jobs:
           dir="$RUNNER_TEMP/stored"
           mkdir -p "$dir"
           # No "|| true" and no 2>/dev/null anywhere here: a permission error or an API error
-          # stops the job. Only an empty list means that there is no earlier run.
-          candidates=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow scan.yml --branch main \
-            --status completed --limit 10 --json databaseId,conclusion \
-            --jq '.[] | select(.conclusion == "success" or .conclusion == "failure") | .databaseId')
+          # stops the job.
+          # Only these events: --branch goes by the name of the head branch, so it also matches a
+          # pull request from the main branch of a fork, and such a pull request can change this
+          # file and upload any report it likes.
+          candidates=""
+          for event in push schedule workflow_dispatch; do
+            ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow scan.yml --branch main \
+              --event "$event" --status completed --limit 30 --json databaseId,conclusion \
+              --jq '.[] | select(.conclusion == "success" or .conclusion == "failure") | .databaseId')
+            candidates+="$ids"$'\n'
+          done
           run_id=""
-          for id in $candidates; do
-            # A run that failed to alert (exit code 5) still saved its report; one that failed
-            # before the upload did not, and the next one is tried.
-            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \
-              --jq '[.artifacts[] | select(.name == "fix-first-baseline" and (.expired | not))] | length')
-            if [[ "$count" != 0 ]]; then run_id="$id"; break; fi
+          for id in $(sort -rnu <<< "$candidates"); do   # the newest run has the highest id
+            # A run that failed to alert (exit code 5) still saved its scan and report; one that
+            # failed before both uploads did not, and the next one is tried.
+            saved=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \
+              --jq '[.artifacts[] | select(.expired | not) | .name] | contains(["fix-first-scan", "fix-first-baseline"])')
+            if [[ "$saved" == true ]]; then run_id="$id"; break; fi
           done
           if [[ -z "$run_id" ]]; then
             if [[ "$RERANK" == true ]]; then
               echo "::error::there is no stored scan to rank again. Run this workflow once on main (Actions, Run workflow) first."
               exit 1
             fi
-            echo "::notice::no earlier run on main has saved a report: this run is ranked, not compared"
+            if [[ -n "${candidates//[[:space:]]/}" ]]; then
+              echo "::warning::there are earlier runs on main, but none of the latest has a saved report: this run is ranked, not compared, and cannot alert"
+            else
+              echo "::notice::no earlier run on main: this run is ranked, not compared"
+            fi
             echo "found=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -125,16 +151,17 @@ jobs:
           fi
           echo "found=true" >> "$GITHUB_OUTPUT"
 
-      # The date the scanners ran, kept next to their output. A daily run copies it on, so the
-      # age of the scan is not the age of the run that ranked it again.
+      # The date the scanners ran and the commit they scanned, kept next to their output. A daily
+      # run copies them on, so the report does not name the date or commit of the re-rank.
       - name: Check how old the scan is
         id: scan
         run: |
           set -euo pipefail
-          mkdir -p scan
           if [[ "$RERANK" == true ]]; then
             scanned=$(tr -d '[:space:]' < scan/scanned-at.txt)
             [[ "$scanned" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "::error::scan/scanned-at.txt does not hold a date"; exit 1; }
+            commit=$(tr -d '[:space:]' < scan/commit.txt)
+            [[ "$commit" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || { echo "::error::scan/commit.txt does not hold a commit"; exit 1; }
             age=$(( ( $(date -u +%s) - $(date -u -d "$scanned" +%s) ) / 86400 ))
             if (( age > MAX_SCAN_AGE_DAYS )); then
               echo "::error::the stored scan is from $scanned, $age days ago (the limit is $MAX_SCAN_AGE_DAYS). The weekly scan has not run or has failed."
@@ -142,14 +169,17 @@ jobs:
             fi
           else
             scanned=$(date -u +%Y-%m-%d)
+            commit="$GITHUB_SHA"
             echo "$scanned" > scan/scanned-at.txt
+            echo "$commit" > scan/commit.txt
           fi
-          echo "date=$scanned" >> "$GITHUB_OUTPUT"
+          { echo "date=$scanned"; echo "commit=$commit"; } >> "$GITHUB_OUTPUT"
 
       - name: Rank
         id: rank
-        # The step fails with exit code 5 when something was raised. That is the alert, but the
-        # report is still wanted: it is saved below, and the alert comes after it.
+        # The step fails with exit code 5 when something is new or more urgent. That is the alert,
+        # but the report is still wanted: it is saved below, and the alert comes after it.
+        # --fail-on-raised is also the level for a new advisory in a package that was there.
         continue-on-error: true
         uses: ronkatz72/fix-first@<commit SHA> # v0.10.0
         with:
@@ -157,7 +187,8 @@ jobs:
           format: json
           output: ${{ runner.temp }}/report/fix-first-baseline.json
           run-date: ${{ steps.scan.outputs.date }}
-          args: ${{ steps.stored.outputs.found == 'true' && format('--include-suppressed --baseline {0}/stored/baseline/fix-first-baseline.json --fail-on-new high --fail-on-raised critical', runner.temp) || '--include-suppressed' }}
+          commit-sha: ${{ steps.scan.outputs.commit }}
+          args: ${{ steps.stored.outputs.found == 'true' && format('--include-suppressed --baseline {0}/stored/baseline/fix-first-baseline.json --fail-on-new high --fail-on-raised high', runner.temp) || '--include-suppressed' }}
 
       # Only runs on main save anything, so a pull request never replaces the report that the
       # next run compares with.
@@ -198,7 +229,8 @@ one. A CI check in this repository fails if the line in `RERANK` is not one of t
 
 The action has an output `changed`. With `--baseline` in `args` it is `true` if any finding is
 `new`, `disclosed` or `raised`, and `false` if none is. Without a baseline it is empty, because
-nothing was compared. A finding that was `lowered` or `fixed` does not count. Use it for steps
+nothing was compared. A finding that was `lowered` or `fixed` does not count. There is no
+priority level in it, so it can be `true` in a run that does not alert. Use it for steps
 that do not need the report itself, for example to open an issue only when something changed:
 
 ```yaml
@@ -217,6 +249,13 @@ empty. A jar from before the value existed (the `version` input) is read from th
 
 - The daily run uses the scan of the last weekly run, so a finding that was fixed since then
   is still ranked until the next scan.
-- The notification is a failed run, which GitHub reports to the people who watch the
-  repository's workflows. It is not an issue or a message.
-- Artifacts are kept 90 days by default. The age limit above fails long before that.
+- In a public repository GitHub disables scheduled workflows after 60 days without repository
+  activity. Then nothing runs, the age check included, and nothing fails. For a repository that
+  nobody pushes to, check now and then that the workflow is still enabled.
+- The notification is a failed run. For a scheduled run GitHub notifies one person: who created
+  the workflow, last changed its cron lines or last enabled it again. It is not an issue or a
+  message.
+- A scan that succeeds with no findings by mistake looks the same as one where everything was
+  fixed: it is stored, the log has a warning, and the next good scan reports its findings as
+  `new`.
+- Artifacts are kept 90 days by default.
