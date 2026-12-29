@@ -91,6 +91,12 @@ outputs:
   report:
     description: Path of the report file, empty when the report went to the job log.
     value: ${{ steps.run.outputs.report }}
+  changed:
+    description: >
+      With a --baseline in args: true if any finding is new, disclosed or raised compared with
+      it, false if none is (summary.baseline.changed of the report). Empty when nothing was
+      compared. A finding that was lowered or fixed does not count.
+    value: ${{ steps.run.outputs.changed }}
 
 runs:
   using: composite
@@ -240,6 +246,65 @@ runs:
           echo "report=$OUTPUT" >> "$GITHUB_OUTPUT"
         fi
 
+        # The options for the runs after the first one (the Markdown summary and the comparison
+        # below): the same arguments without those that are about the report file, with the
+        # data the first run fetched (offline: the same KEV and EPSS files). Their exit code and
+        # warnings were already reported by the first run. The page gets the first 10 packages
+        # before the findings, so any --by-package of the arguments is replaced (the option may
+        # be given only once).
+        again=()
+        skip=0
+        previous=""
+        for arg in ${extra[@]+"${extra[@]}"}; do
+          if (( skip )); then skip=0; continue; fi
+          if [[ -f "$baseline_copy" ]]; then
+            [[ "$previous" == --baseline ]] && arg="$baseline_copy"
+            [[ "$arg" == --baseline=* ]] && arg="--baseline=$baseline_copy"
+          fi
+          previous="$arg"
+          case "$arg" in
+            --output|--format) skip=1 ;;
+            --output=*|--format=*|--keep-previous|--by-package|--by-package=*) ;;
+            *) again+=("$arg") ;;
+          esac
+        done
+
+        # Did the comparison find anything new or more urgent? The report says so itself, in
+        # summary.baseline.changed. A JSON or SARIF report file is read; for any other format,
+        # or when the report went to the log, one more run in JSON format is read instead, with
+        # the same data. Empty without a baseline: nothing was compared. A jar from before the
+        # value existed (the version input) has the counts only, so the same sum is made here.
+        changed=""
+        if [[ -f "$baseline_copy" ]] && (( status == 0 || status == 5 )); then
+          compare=""
+          case "$FORMAT" in
+            json|sarif) [[ -n "$OUTPUT" && -f "$OUTPUT" ]] && compare="$OUTPUT" ;;
+          esac
+          if [[ -z "$compare" ]]; then
+            compare="$RUNNER_TEMP/fix-first-compare.json"
+            compare_status=0
+            FIX_FIRST_OFFLINE=1 bash "$SCRIPT" --format json --output "$compare" ${runopts[@]+"${runopts[@]}"} ${again[@]+"${again[@]}"} -- "${files[@]}" \
+              > /dev/null 2> "$compare.err" || compare_status=$?
+            if (( compare_status != 0 && compare_status != 5 )); then
+              echo "::warning::fix-first could not work out the changed output (exit $compare_status): $(head -n 1 "$compare.err")"
+              compare=""
+            fi
+          fi
+          if [[ -n "$compare" ]]; then
+            if ! command -v jq > /dev/null; then
+              echo "::warning::fix-first needs jq for the changed output, and this runner has none."
+            else
+              value=$(jq -r '(.summary // .runs[0].properties.summary).baseline
+                | if has("changed") then .changed else (.new + .disclosed + .raised > 0) end' "$compare" 2> /dev/null || true)
+              case "$value" in
+                true|false) changed="$value" ;;
+                *) echo "::warning::fix-first could not read the comparison from its own report." ;;
+              esac
+            fi
+          fi
+        fi
+        echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
         # The start of the report on the run's page and, with comment: true, in the pull
         # request comment, also when --fail-on failed the run: that is when it is needed most.
         show_summary=false
@@ -250,27 +315,6 @@ runs:
           if [[ "$FORMAT" == markdown && -n "$OUTPUT" ]]; then
             cp "$OUTPUT" "$report_md"
           else
-            # A second run for people, in Markdown format, with the data the first run fetched
-            # (offline: the same KEV and EPSS files). Options about the report file are left
-            # out; its exit code and warnings were already reported by the first run. The page
-            # gets the first 10 packages before the findings, so any --by-package of the
-            # arguments is replaced (the option may be given only once).
-            again=()
-            skip=0
-            previous=""
-            for arg in ${extra[@]+"${extra[@]}"}; do
-              if (( skip )); then skip=0; continue; fi
-              if [[ -f "$baseline_copy" ]]; then
-                [[ "$previous" == --baseline ]] && arg="$baseline_copy"
-                [[ "$arg" == --baseline=* ]] && arg="--baseline=$baseline_copy"
-              fi
-              previous="$arg"
-              case "$arg" in
-                --output|--format) skip=1 ;;
-                --output=*|--format=*|--keep-previous|--by-package|--by-package=*) ;;
-                *) again+=("$arg") ;;
-              esac
-            done
             # The jar reads KEV and EPSS from the cache the first run filled, so offline means
             # the same data. If this run fails anyway, the log says why instead of staying silent.
             again_status=0

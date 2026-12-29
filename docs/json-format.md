@@ -36,7 +36,10 @@ only added, never renamed or removed.
 `package` is set for dependency findings: a CVE or other advisory whose package and version
 fix-first could read from the message. `manifest` is the location's `uri`. With `--baseline`,
 `summary` also has `"baseline": {"findings", "new", "disclosed", "raised", "lowered",
-"unchanged", "fixed"}`, where `findings` is the number in the baseline. A baseline needs the
+"unchanged", "fixed", "changed"}`, where `findings` is the number in the baseline and `changed`
+is `true` if any of this run's findings is `new`, `disclosed` or `raised` (suppressed findings
+are not counted), `false` otherwise. Reports from before `changed` was added have the counts
+only. A baseline needs the
 `priority` and `kev` of each finding, which every report from this version has; one without
 them stops the run with exit code 3. SARIF output carries these counts, not yet a state
 per result.

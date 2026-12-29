@@ -121,14 +121,17 @@ public final class JsonReport implements ReportFormat {
 
     /**
      * How many findings the baseline had, how many of this run's are in each state, and how
-     * many of the baseline's are gone.
+     * many of the baseline's are gone. {@code changed} is true if any of this run's findings is
+     * news ({@link Baseline.State#isNews()}); suppressed findings are not counted, as in the states.
      */
     private static ObjectNode comparison(Baseline baseline, List<RankedFinding> active,
                                          List<RankedFinding> all, Map<Finding, String> v2) {
         ObjectNode node = NODES.objectNode();
         node.put("findings", baseline.findings());
-        baseline.count(active, v2).forEach((state, n) -> node.put(state.label(), n));
+        Map<Baseline.State, Integer> counts = baseline.count(active, v2);
+        counts.forEach((state, n) -> node.put(state.label(), n));
         node.put("fixed", baseline.fixed(all, v2));
+        node.put("changed", counts.entrySet().stream().anyMatch(e -> e.getKey().isNews() && e.getValue() > 0));
         return node;
     }
 

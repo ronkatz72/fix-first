@@ -44,7 +44,9 @@ default: `run-id` and `commit-sha` are different on every workflow run, so two r
 SARIF files differ in the `run` part of the report. Set both to empty strings for a report that
 depends only on the findings and on the KEV and EPSS data.
 
-The output `report` is the report's path. Every input reaches the action's scripts through
+The output `report` is the report's path. The output `changed` is `true` if, compared with the
+`--baseline` in `args`, any finding is `new`, `disclosed` or `raised`, `false` if none is, and
+empty without a baseline ([more](rerank.md#the-changed-output)). Every input reaches the action's scripts through
 environment variables, never through the script text, so input values cannot run commands.
 
 ## Comment on the pull request

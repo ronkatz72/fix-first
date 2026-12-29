@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -188,7 +189,7 @@ class BaselineTest {
         assertEquals("unchanged", json.get("findings").get(0).get("baseline").asText());
         assertEquals("new", json.get("findings").get(1).get("baseline").asText());
         assertEquals("{\"findings\":1,\"new\":1,\"disclosed\":0,\"raised\":0,\"lowered\":0,\"unchanged\":1,"
-                        + "\"fixed\":0}",
+                        + "\"fixed\":0,\"changed\":true}",
                 json.get("summary").get("baseline").toString());
     }
 
@@ -278,7 +279,7 @@ class BaselineTest {
 
         JsonNode json = new ObjectMapper().readTree(report(context, f).toFile());
         assertEquals("{\"findings\":0,\"new\":1,\"disclosed\":0,\"raised\":0,\"lowered\":0,\"unchanged\":0,"
-                        + "\"fixed\":0}",
+                        + "\"fixed\":0,\"changed\":true}",
                 json.get("summary").get("baseline").toString());
         assertEquals("new", json.get("findings").get(0).get("baseline").asText());
 
@@ -287,6 +288,67 @@ class BaselineTest {
         JsonNode run = new ObjectMapper().readTree(sarif.toByteArray()).get("runs").get(0);
         assertEquals(json.get("summary").get("baseline"), run.get("properties").get("summary").get("baseline"));
         assertEquals(1, run.get("results").size());
+    }
+
+    @Test
+    void onlyNewDisclosedAndRaisedFindingsAreNews() {
+        for (Baseline.State state : Baseline.State.values()) {
+            boolean expected = state == Baseline.State.NEW || state == Baseline.State.DISCLOSED
+                    || state == Baseline.State.RAISED;
+            assertEquals(expected, state.isNews(), state + " is news: " + expected);
+        }
+    }
+
+    /** The report's "changed" for this run's findings compared with the baseline, in JSON and SARIF. */
+    private boolean[] changedIn(Baseline baseline, RankedFinding... now) throws Exception {
+        ReportContext context = new ReportContext(false, null, null, baseline);
+        boolean[] changed = new boolean[2];
+        ByteArrayOutputStream json = new ByteArrayOutputStream();
+        ReportFormat.named("json").orElseThrow().write(List.of(now), context, json);
+        changed[0] = new ObjectMapper().readTree(json.toByteArray()).get("summary").get("baseline")
+                .get("changed").asBoolean();
+        ByteArrayOutputStream sarif = new ByteArrayOutputStream();
+        ReportFormat.named("sarif").orElseThrow().write(List.of(now), context, sarif);
+        changed[1] = new ObjectMapper().readTree(sarif.toByteArray()).get("runs").get(0).get("properties")
+                .get("summary").get("baseline").get("changed").asBoolean();
+        return changed;
+    }
+
+    @Test
+    void theReportSaysChangedOnlyWhenSomethingIsNewOrMoreUrgent() throws Exception {
+        Finding f = code("query built from input", 10, false);
+        Baseline baseline = baselineAt(at(f, Severity.MEDIUM, false));
+        assertArrayEquals(new boolean[] {false, false}, changedIn(baseline, at(f, Severity.MEDIUM, false)),
+                "the same finding at the same priority is not news");
+        assertArrayEquals(new boolean[] {false, false}, changedIn(baseline, at(f, Severity.LOW, false)),
+                "a lowered finding is not news");
+        assertArrayEquals(new boolean[] {false, false}, changedIn(baseline),
+                "a fixed finding is not news");
+        assertArrayEquals(new boolean[] {true, true}, changedIn(baseline, at(f, Severity.HIGH, false)),
+                "a raised finding is news");
+        assertArrayEquals(new boolean[] {true, true},
+                changedIn(baselineAt(at(f, Severity.CRITICAL, false)), at(f, Severity.CRITICAL, true)),
+                "entering KEV is news");
+        assertArrayEquals(new boolean[] {true, true},
+                changedIn(baseline, at(f, Severity.MEDIUM, false), at(code("another problem", 20, false), Severity.LOW, false)),
+                "a new finding is news");
+    }
+
+    @Test
+    void aSuppressedNewFindingIsNotNews() throws Exception {
+        Finding f = code("query built from input", 10, false);
+        Baseline baseline = baselineAt(at(f, Severity.MEDIUM, false));
+        assertArrayEquals(new boolean[] {false, false},
+                changedIn(baseline, at(f, Severity.MEDIUM, false), at(code("another problem", 20, true), Severity.HIGH, false)));
+    }
+
+    @Test
+    void aNewAdvisoryForADependencyThatWasThereIsNews() throws Exception {
+        Baseline baseline = baselineAt(at(
+                dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml"), Severity.LOW, false));
+        assertArrayEquals(new boolean[] {true, true}, changedIn(baseline,
+                at(dependency("CVE-2030-0001", "org.example:lib", "1.0", "pom.xml"), Severity.LOW, false),
+                at(dependency("CVE-2030-0002", "org.example:lib", "1.0", "pom.xml"), Severity.LOW, false)));
     }
 
     @Test

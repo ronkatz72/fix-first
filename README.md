@@ -232,6 +232,8 @@ scanner had rated HIGH, came first. More in [Demo](docs/demo.md).
 - [GitHub Action](docs/github-action.md): inputs, and failing a build
 - [Comparing with a baseline](docs/baseline.md): what is new or more urgent since the last
   run on main
+- [Ranking again on a schedule](docs/rerank.md): re-rank a stored scan every day with today's
+  KEV and EPSS data, without scanning again
 - [Output formats](docs/output-formats.md), [JSON](docs/json-format.md),
   [Grouping by package](docs/packages.md) and [SARIF](docs/sarif.md)
 - [How findings are labeled, merged and scored](docs/how-it-works.md): OWASP categories,
