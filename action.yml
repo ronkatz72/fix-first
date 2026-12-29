@@ -276,6 +276,8 @@ runs:
         # or when the report went to the log, one more run in JSON format is read instead, with
         # the same data. Empty without a baseline: nothing was compared. A jar from before the
         # value existed (the version input) has the counts only, so the same sum is made here.
+        # A report without a comparison gives the warning below: jq says false for a key of null,
+        # which would read as "nothing changed".
         changed=""
         if [[ -f "$baseline_copy" ]] && (( status == 0 || status == 5 )); then
           compare=""
@@ -297,7 +299,7 @@ runs:
               echo "::warning::fix-first needs jq for the changed output, and this runner has none."
             else
               value=$(jq -r '(.summary // .runs[0].properties.summary).baseline
-                | if has("changed") then .changed else (.new + .disclosed + .raised > 0) end' "$compare" 2> /dev/null || true)
+                | if type != "object" then empty elif has("changed") then .changed else (.new + .disclosed + .raised > 0) end' "$compare" 2> /dev/null || true)
               value="${value%$'\r'}"   # jq on Windows ends its lines with CRLF
               case "$value" in
                 true|false) changed="$value" ;;
