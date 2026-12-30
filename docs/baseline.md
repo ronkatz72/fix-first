@@ -62,6 +62,9 @@ the Action with `--baseline` and a failure option:
     sarif_file: fix-first.sarif
 ```
 
+To compare a stored scan with fresh KEV and EPSS data every day, see
+[ranking again on a schedule](rerank.md).
+
 The report is written before the step fails, and `if: ${{ !cancelled() }}` lets the upload
 run after it, so the alerts that explain the failure reach code scanning. The latest run of
 main is not always the commit a pull request branched from: a finding that main fixed in

@@ -91,7 +91,8 @@ jobs:
       - name: Lint the bash scripts
         run: |
           set -euo pipefail
-          shellcheck fix-first.sh .github/scripts/fetch-verified.sh .github/scripts/owasp-top10-mapping.sh
+          shellcheck fix-first.sh .github/scripts/fetch-verified.sh .github/scripts/owasp-top10-mapping.sh \
+            .github/scripts/check-rerank-example.sh
           mkdir -p "$RUNNER_TEMP/lint"
           for i in 0 1; do
             yq ".runs.steps[$i].run" action.yml > "$RUNNER_TEMP/lint/action-$i.sh"
@@ -225,6 +226,68 @@ jobs:
           summary="$RUNNER_TEMP/rolling-summary.md"
           GITHUB_OUTPUT="$RUNNER_TEMP/rolling-output.txt" GITHUB_STEP_SUMMARY="$summary" bash "$RUNNER_TEMP/rank.sh"
           grep -E "Compared with a baseline of [0-9]+ findings?: [1-9][0-9]* new" "$summary"
+
+      # The changed output: with a KEV catalog that gained an entry since the baseline, the
+      # finding is raised and the output is true; with the same data it is false; without a
+      # baseline there is nothing compared and it is empty. The catalogs are the fixture, once
+      # with the CVE-2021-44228 entry removed, so no real catalog entry is invented.
+      - name: The action's changed output is true only when a finding is new or raised
+        env:
+          FIX_FIRST_OFFLINE: "1"
+          FIX_FIRST_JAR: target/fix-first.jar
+          FIX_FIRST_CACHE: ${{ runner.temp }}/fix-first-data
+          SARIF: src/test/resources/sarif/trivy.sarif
+          FORMAT: json
+          OUTPUT: ${{ runner.temp }}/changed-report.json
+          SCRIPT: ${{ github.workspace }}/fix-first.sh
+        run: |
+          set -euo pipefail
+          older="$RUNNER_TEMP/older-kev.json"
+          jq '.vulnerabilities |= map(select(.cveID != "CVE-2021-44228"))' src/test/resources/intel/kev.json > "$older"
+          java -jar target/fix-first.jar --format json --kev "$older" \
+            --epss "$FIX_FIRST_CACHE/epss.csv.gz" --output "$RUNNER_TEMP/changed-baseline.json" "$SARIF"
+          yq '.runs.steps[1].run' action.yml > "$RUNNER_TEMP/rank.sh"
+          changed() {   # changed ARGS: the value of the changed output, "-" when it is not set
+            local out="$RUNNER_TEMP/changed-output.txt"
+            : > "$out"
+            ARGS="$1" GITHUB_OUTPUT="$out" bash "$RUNNER_TEMP/rank.sh" > /dev/null
+            sed -n 's/^changed=//p' "$out" | sed 's/^$/-/'
+          }
+          [[ "$(changed "--baseline $RUNNER_TEMP/changed-baseline.json")" == true ]] \
+            || { echo "::error::a raised finding did not set changed=true"; exit 1; }
+          [[ "$(jq '.summary.baseline.raised' "$OUTPUT")" -ge 1 ]] \
+            || { echo "::error::the report has no raised finding"; exit 1; }
+          [[ "$(jq '.summary.baseline.changed' "$OUTPUT")" == true ]] \
+            || { echo "::error::the report does not say changed"; exit 1; }
+          # The same in every format: JSON and SARIF are read from the report, the others from
+          # one more run.
+          for format in sarif text markdown; do
+            [[ "$(FORMAT=$format changed "--baseline $RUNNER_TEMP/changed-baseline.json")" == true ]] \
+              || { echo "::error::changed is not true with format $format"; exit 1; }
+          done
+          # The same data as the baseline's: nothing changed.
+          java -jar target/fix-first.jar --format json --kev "$FIX_FIRST_CACHE/kev.json" \
+            --epss "$FIX_FIRST_CACHE/epss.csv.gz" --output "$RUNNER_TEMP/changed-same.json" "$SARIF"
+          for format in json sarif text; do
+            [[ "$(FORMAT=$format changed "--baseline $RUNNER_TEMP/changed-same.json")" == false ]] \
+              || { echo "::error::an unchanged scan did not set changed=false with format $format"; exit 1; }
+          done
+          # A baseline that the report replaces (a rolling baseline) is compared as it was.
+          cp "$RUNNER_TEMP/changed-baseline.json" "$RUNNER_TEMP/rolling-changed.json"
+          [[ "$(OUTPUT="$RUNNER_TEMP/rolling-changed.json" changed "--baseline $RUNNER_TEMP/rolling-changed.json")" == true ]] \
+            || { echo "::error::a rolling baseline lost the comparison"; exit 1; }
+          [[ "$(changed "")" == - ]] || { echo "::error::changed was set without a baseline"; exit 1; }
+          # Also with --fail-on-raised, which fails the step with 5: the output is set first.
+          status=0
+          ARGS="--baseline $RUNNER_TEMP/changed-baseline.json --fail-on-raised critical" \
+            GITHUB_OUTPUT="$RUNNER_TEMP/changed-output.txt" bash "$RUNNER_TEMP/rank.sh" > /dev/null 2>&1 || status=$?
+          [[ "$status" == 5 ]] || { echo "::error::expected exit code 5, got $status"; exit 1; }
+          grep -qx "changed=true" "$RUNNER_TEMP/changed-output.txt"
+
+      # The workflow example of docs/rerank.md: its cron lines, the uploads and the steps that
+      # find the earlier run and check the age of the scan.
+      - name: Check the scan-and-rerank example
+        run: bash .github/scripts/check-rerank-example.sh
 
       # The summary on the run's page: the first 20 findings, and a scanner message that tries
       # to add a link or an image stays in a code span. Run directly, to read the file.
@@ -556,6 +619,29 @@ jobs:
         run: |
           cat "report dir/fix first.txt"
           grep -q "1 known to be exploited (CISA KEV)" "report dir/fix first.txt"
+          # A baseline for the next step, made with the same data.
+          java -jar target/fix-first.jar --format json --kev src/test/resources/intel/kev.json \
+            --epss src/test/resources/intel/epss.csv --output windows-baseline.json "My Scans/sub dir/trivy scan.sarif"
+
+      # jq on Windows writes CRLF, which must not end up in the changed output.
+      - name: Run the action with a baseline
+        id: compared
+        uses: ./
+        env:
+          FIX_FIRST_OFFLINE: "1"
+        with:
+          jar: target/fix-first.jar
+          format: json
+          output: windows-report.json
+          sarif: My Scans/**/*.sarif
+          args: --baseline windows-baseline.json
+
+      - name: Check the changed output
+        shell: bash
+        env:
+          CHANGED: ${{ steps.compared.outputs.changed }}
+        run: |
+          [[ "$CHANGED" == false ]] || { echo "::error::expected changed=false, got '$CHANGED'"; exit 1; }
 
       # The download path under Windows PowerShell 5.1. A feed outage must not fail the build.
       - name: Live download with Windows PowerShell 5.1

@@ -68,6 +68,16 @@ public final class Baseline {
         public String label() {
             return name().toLowerCase(Locale.ROOT);
         }
+
+        /**
+         * Whether a finding in this state is news: not there before, or there with a new
+         * advisory, or more urgent. {@code lowered} and {@code unchanged} are not, and a fixed
+         * finding is not in this run at all. This is the one place that says it; the report's
+         * {@code changed} value follows from it.
+         */
+        public boolean isNews() {
+            return this == NEW || this == DISCLOSED || this == RAISED;
+        }
     }
 
     /** How urgent a finding was in the baseline. */
