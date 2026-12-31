@@ -1,0 +1,162 @@
+# Exceptions
+
+(Not released yet.) An exception accepts a finding until a date, with a reason and the name of
+whoever approved it. The finding stays in the report and keeps its rank, but it no longer counts
+for `--fail-on`, `--fail-on-new` and `--fail-on-raised`. When the date has passed it counts again.
+
+The file is JSON, and it is meant to be kept in the repository next to the code, so a change to
+it is reviewed like any other change:
+
+```json
+{
+  "exceptions": [
+    {
+      "cve": "CVE-2021-44228",
+      "package": "org.apache.logging.log4j:log4j-core",
+      "reason": "The vulnerable lookup is disabled in our configuration.",
+      "approvedBy": "A. Name",
+      "expires": "2027-03-31",
+      "ticket": "SEC-123"
+    },
+    {
+      "rule": "java.lang.security.audit.sqli",
+      "path": "src/main/java/Login.java",
+      "reason": "The input is checked by the caller.",
+      "approvedBy": "A. Name",
+      "expires": "2027-01-31"
+    }
+  ]
+}
+```
+
+```bash
+fix-first --run-date 2027-01-15 --exceptions exceptions.json --fail-on high semgrep.sarif trivy.sarif
+```
+
+`--run-date` is required with `--exceptions`. fix-first does not read the clock, so the day a
+run is judged on is the one it is given: the same inputs give the same report whenever they are
+run. With a time, such as `2027-01-15T03:00:00Z`, the UTC day of that time is used.
+
+## The file
+
+The root is an object with one key, `exceptions`, a list of entries. Every value is a string.
+A key that is not listed here, a key given twice, an empty value or a missing required one
+stops the run with exit code 3, and the message names each entry that is wrong (the first 10,
+then how many more). A mistake does not turn into an exception that silently accepts nothing.
+
+| Key | | |
+|---|---|---|
+| `reason` | required | Why the finding is accepted. |
+| `approvedBy` | required | Who approved it. This is text: fix-first does not check it. |
+| `expires` | required | The last day the exception applies, as `YYYY-MM-DD`, a real date. |
+| `ticket` | optional | A reference, such as an issue key. |
+
+An entry says which findings it is about with one of these:
+
+| Selector | Matches |
+|---|---|
+| `fingerprint` | The finding with this `fixFirst/v2` fingerprint, 64 lower case hexadecimal characters, as the [JSON report](json-format.md#json) shows it. |
+| `cve` and `package` | A finding about this CVE in this package. `package` is the name the scanner gives, such as `org.example:lib`, or `*` for every package. `version` can be added to name one version, and is not allowed with `*`. |
+| `rule` and `path` | A finding of this rule in this file. `path` is the file written with `/`, without a leading `./` or `/` and without `file:`, such as `src/main/java/Login.java`. |
+
+An entry has to say which finding it is about: `cve` needs `package` and the other way round,
+`version` needs `package`, and `rule` needs `path` and the other way round. When an entry gives
+more than one selector, a finding has to match all of them.
+
+Package names are compared as they are written. The one exception is a Maven name: an entry
+with a group (`org.example:lib`) also matches a finding from a scanner that reports the package
+without its group, as Grype does. An entry without a group matches only a finding that has none,
+so `lib` does not accept the library of that name from every group.
+
+When two tools reported the same issue and fix-first merged them, an entry matches if it
+matches any of the reports. Adding a scanner therefore does not end an acceptance. That holds for
+a fingerprint too: one written down before the other scanner was added still accepts the merged
+finding.
+
+The file is read whole before anything is ranked, and it is limited to 1 MiB, 5,000 entries,
+1,000 characters in a value and a nesting depth of 8.
+
+## The day it expires
+
+An exception applies through the day in `expires` and no longer on the day after. With
+`"expires": "2027-01-31"` and `--run-date 2027-01-31` the finding is accepted, and with
+`--run-date 2027-02-01` it counts again.
+
+When more than one entry matches a finding, one that applies is used before one that has
+expired, and of two that apply, the one that expires last.
+
+## What accepting does
+
+- The failure options leave the finding out. Its priority and its place in the ranking do not
+  change, and it stays in every report.
+- A finding whose exception has expired counts again. Standard error says how many, as a
+  warning.
+- An entry that matches no finding is stale: usually the finding was fixed. Standard error and the
+  reports list it, with the advice to remove it from the file if the finding is fixed, or to check
+  it for a typo. This is a warning only. It does not change the exit code, because a fixed finding
+  should not fail a build.
+- A finding the scanner itself suppressed is not counted by the failure options either way. An
+  exception on it is shown, and nothing more happens.
+
+## In the reports
+
+The text report marks the finding at the start of its first line, `[accepted]` or
+`[exception expired]`, and says below it who accepted it, until when and why. The Markdown
+report has the same in an indented line under the finding, and a line in the summary with the
+counts. Everything that comes from the exceptions file is untrusted text: in Markdown it is in
+code spans and is cut at 200 characters, in the text report and in a SARIF message control
+characters are removed.
+
+The [JSON report](json-format.md#json) has `summary.exceptions` (`accepted`, `expired`,
+`stale`), the list `exceptions` with every entry and how many findings it matched, an
+`exception` on every finding (null when none applies), and the SHA-256 of the file in
+`inputs.exceptions`. A report made without `--exceptions` has none of these.
+
+In [SARIF](sarif.md) the finding stays an open result. GitHub code scanning does not read the
+`suppressions` of a result, so an accepted finding is not closed there, and fix-first does not
+hide a finding. The message of the alert says `Accepted by A. Name until 2027-03-31: reason`, and
+the same data is in the result's `properties`. To close the alert in code scanning, dismiss it
+there.
+
+`fix-first verify` takes `--exceptions FILE` and checks the file against the hash in the report,
+as it does for the scanner files. See [Command line](cli.md#checking-files-against-a-report).
+
+## Keeping the file safe
+
+The file decides what does not count, so whoever can change it can make a finding go away. Two
+things follow:
+
+- **A pull request can add an exception for its own finding.** If the check reads the file from
+  the branch being checked, a change that brings a vulnerability can also bring the line that
+  accepts it. Read the file from the base branch, such as `main`, for the check that gates the
+  merge, and review changes to it like code: a `CODEOWNERS` entry for the file is one way. The
+  same holds for a `--baseline` file (see [Security considerations](security.md)).
+- **`approvedBy` is a name, not a signature.** Nothing in fix-first shows that the person wrote
+  it or approved anything. The review of the change to the file is what stands behind it. A short
+  expiry date makes a wrong acceptance end by itself.
+
+The hash in the report shows which file a report was made with, so a later change to the file can
+be seen with `fix-first verify`. It does not stop the change.
+
+## Ranking again on a schedule
+
+In a [scheduled re-rank](rerank.md) the day passed as `--run-date` is the day the scan ran, not
+the day of the re-rank. An exception that expires between two scans stays in force until the next
+scan, and at most for the age limit of the stored scan (10 days in the example workflow).
+
+## In the GitHub Action
+
+Give the file and the run date to the action. `args` takes the option, and `run-date` is an input
+of its own:
+
+```yaml
+- uses: ronkatz72/fix-first@<commit SHA>
+  with:
+    sarif: |
+      semgrep.sarif
+      trivy.sarif
+    run-date: ${{ steps.when.outputs.day }}
+    args: --exceptions exceptions.json --fail-on high
+```
+
+A path in `args` cannot contain spaces. Without `run-date` the run stops with a usage error.

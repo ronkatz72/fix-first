@@ -60,6 +60,8 @@ long-term record:
   each scanner run says about itself, so that "no findings" can be told from "nothing was
   scanned", and the SHA-256 of every input file. `fix-first verify` checks files against those
   hashes later ([how](docs/cli.md#checking-files-against-a-report)).
+- It keeps accepted risk in a file next to the code: an exception has a reason, an approver and
+  an end date, and the report shows it ([exceptions](docs/exceptions.md)).
 - It treats scanner output as untrusted ([security](docs/security.md)).
 
 ## Quick start: GitHub Action
@@ -159,6 +161,7 @@ will use most:
 | `--by-package[=N]` | Group dependency findings by package, to show which upgrade to make first. Written with an equals sign: `--by-package=10`. See [grouping by package](docs/packages.md). |
 | `--baseline FILE` | Compare with the JSON report of an earlier run, to see what is new or more urgent. See [comparing with a baseline](docs/baseline.md). |
 | `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above. See [failing a build](docs/github-action.md#failing-a-build). |
+| `--exceptions FILE` | Accept findings until a date, with a reason and an approver. They stay in the report and no longer count for `--fail-on`. Needs `--run-date`. See [exceptions](docs/exceptions.md). |
 | `--epss-threshold N` | EPSS score from 0 to 1 at which priority is raised. Default 0.1. |
 
 All options, the environment variables, setup on Windows and running the jar without the
@@ -232,6 +235,7 @@ scanner had rated HIGH, came first. More in [Demo](docs/demo.md).
 - [GitHub Action](docs/github-action.md): inputs, and failing a build
 - [Comparing with a baseline](docs/baseline.md): what is new or more urgent since the last
   run on main
+- [Exceptions](docs/exceptions.md): accept a finding until a date, with a reason and an approver
 - [Ranking again on a schedule](docs/rerank.md): re-rank a stored scan every day with today's
   KEV and EPSS data, without scanning again
 - [Output formats](docs/output-formats.md), [JSON](docs/json-format.md),

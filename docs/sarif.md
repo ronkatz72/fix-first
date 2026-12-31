@@ -38,6 +38,14 @@ action, instead of uploading each scanner's file:
 - **What it was made from.** The run's `properties` have `inputs`, with the SHA-256 of each scanner
   file, of the KEV file and of the EPSS file, exactly as in the [JSON report](json-format.md#json),
   so a kept report can be checked against the files it came from. Names are file names, without the folder.
+- **Exceptions.** A finding accepted by an [exception](exceptions.md) is still a result, and
+  its alert stays open: code scanning does not read the `suppressions` of a result, and
+  fix-first does not hide a finding. The message ends with `Accepted by A. Name until
+  2027-03-31: reason`, and the result's `properties` have `exception`, as in the
+  [JSON report](json-format.md#json). An exception that has expired adds `An exception for it
+  expired on 2027-01-31.` to the message. The run's `properties` have `exceptions` with every
+  entry, and the hash of the file is in `inputs`. Dismiss an alert in code scanning to close it
+  there.
 - **The scanner is named.** Code scanning shows every alert as detected by fix-first, so
   the message ends with `Found by Trivy.` (or `Reported by ...` for a merged finding), and
   the rule help says which scanner's rule it is and how its severity was set.

@@ -249,6 +249,9 @@ empty. A jar from before the value existed (the `version` input) is read from th
 
 - The daily run uses the scan of the last weekly run, so a finding that was fixed since then
   is still ranked until the next scan.
+- `run-date` is the day the scan ran, not the day of the re-rank. With [exceptions](exceptions.md)
+  that means an exception that expires between two scans stays in force until the next scan, at
+  most for `MAX_SCAN_AGE_DAYS` (10) days.
 - In a public repository GitHub disables scheduled workflows after 60 days without repository
   activity. Then nothing runs, the age check included, and nothing fails. For a repository that
   nobody pushes to, check now and then that the workflow is still enabled.
