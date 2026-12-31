@@ -397,4 +397,33 @@ class VerifyTest {
         assertTrue(errors().contains("is over a limit of the parser"), errors());
         assertEquals("", output());
     }
+
+    @Test
+    void theExceptionsFileIsCheckedLikeTheOtherDataFiles() throws Exception {
+        Path exceptions = dir.resolve("exceptions.json");
+        Files.writeString(exceptions, "{\"exceptions\": []}");
+        Path withExceptions = dir.resolve("with-exceptions.json");
+        assertEquals(FixFirst.EXIT_OK, FixFirst.run(new String[] {"--format", "json", "--run-date", "2027-01-01",
+                "--exceptions", exceptions.toString(), "--output", withExceptions.toString(), a.toString()},
+                new PrintStream(out), new PrintStream(err)));
+
+        assertEquals(0, verify(withExceptions.toString(), a.toString(), "--exceptions", exceptions.toString()));
+        assertTrue(hasLine(output(), "match", "Exceptions file"), output());
+        assertTrue(output().contains("All 2 inputs match."), output());
+
+        Files.writeString(exceptions, "{\"exceptions\": [ ]}");
+        assertEquals(6, verify(withExceptions.toString(), a.toString(), "--exceptions", exceptions.toString()));
+        assertTrue(hasLine(output(), "different", "Exceptions file"), output());
+
+        assertEquals(6, verify(withExceptions.toString(), a.toString()));
+        assertTrue(hasLine(output(), "not given", "Exceptions file"), output());
+    }
+
+    @Test
+    void anExceptionsFileGivenToAReportMadeWithoutOneIsNotInTheReport() throws Exception {
+        Path exceptions = dir.resolve("exceptions.json");
+        Files.writeString(exceptions, "{\"exceptions\": []}");
+        assertEquals(6, verify(report.toString(), a.toString(), b.toString(), "--exceptions", exceptions.toString()));
+        assertTrue(hasLine(output(), "not in the report", "Exceptions file"), output());
+    }
 }

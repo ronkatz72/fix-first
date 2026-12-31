@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst.report;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
+import io.github.ronkatz72.fixfirst.exceptions.Exceptions;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.owasp.OwaspTop10;
@@ -87,7 +88,7 @@ public final class SarifReport implements ReportFormat {
         Map<Finding, String> v2 = JsonReport.fingerprintsV2(ranked);
         for (int i = 0; i < shown.size(); i++) {
             String ruleId = ruleIds.get(i);
-            results.add(result(shown.get(i), ruleId, ruleIndex.get(ruleId), v2));
+            results.add(result(shown.get(i), ruleId, ruleIndex.get(ruleId), v2, context.exceptions()));
         }
 
         ObjectNode root = NODES.objectNode();
@@ -113,6 +114,9 @@ public final class SarifReport implements ReportFormat {
         properties.set("coverage", full.get("coverage"));
         // The hashes of the inputs, as in the JSON report.
         properties.set("inputs", full.get("inputs"));
+        if (full.has("exceptions")) {
+            properties.set("exceptions", full.get("exceptions"));
+        }
         // In the properties, like the summary: SARIF's own places for these values do not fit.
         // automationDetails.id is how code scanning tells uploads apart, and an id here would
         // replace the category the upload step sets. versionControlProvenance needs a repository
@@ -201,13 +205,20 @@ public final class SarifReport implements ReportFormat {
         return rule;
     }
 
-    private static ObjectNode result(RankedFinding r, String ruleId, int ruleIndex, Map<Finding, String> v2) {
+    private static ObjectNode result(RankedFinding r, String ruleId, int ruleIndex, Map<Finding, String> v2,
+                                     Exceptions exceptions) {
         Finding f = r.finding();
         ObjectNode result = NODES.objectNode();
         result.put("ruleId", ruleId);
         result.put("ruleIndex", ruleIndex);
         result.put("level", level(r.priority()));
-        result.putObject("message").put("text", message(r));
+        Exceptions.Applied exception = exceptions.of(f);
+        String text = message(r);
+        if (exception != null && exception.expired()) {
+            // Not suppressed: the finding counts again, and the alert says why it came back.
+            text += " An exception for it expired on " + exception.entry().expires() + ".";
+        }
+        result.putObject("message").put("text", text);
         uri(f.location().uri()).ifPresent(uri -> {
             ObjectNode physical = result.putArray("locations").addObject().putObject("physicalLocation");
             physical.putObject("artifactLocation").put("uri", uri);
@@ -225,7 +236,17 @@ public final class SarifReport implements ReportFormat {
             suppression.put("status", "accepted");
             suppression.put("justification", "Suppressed by " + f.tool());
         }
+        if (exception != null && exception.accepts()) {
+            // Code scanning shows a result with a suppression as closed. That is what an
+            // accepted finding is, and the justification keeps who accepted it and until when.
+            ObjectNode suppression = result.withArray("suppressions").addObject();
+            suppression.put("kind", "external");
+            suppression.put("status", "accepted");
+            suppression.put("justification", "Accepted by " + exception.entry().approvedBy() + " until "
+                    + exception.entry().expires() + ": " + exception.entry().reason());
+        }
         ObjectNode properties = JsonReport.finding(r, v2);
+        JsonReport.putException(properties, exceptions, r);
         securitySeverity(r).ifPresent(s -> properties.put("security-severity", s));
         result.set("properties", properties);
         return result;

@@ -832,6 +832,29 @@ class FixFirstTest {
     }
 
     @Test
+    void theJsonReportRecordsTheExceptionsFileAndVerifyChecksItAgainstTheFile(@TempDir Path dir) throws Exception {
+        String exceptions = exceptionsFile(dir, CRITICAL_PAIR);
+        Path report = dir.resolve("report.json");
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--run-date", "2027-03-31",
+                "--exceptions", exceptions, "--output", report.toString(), fixture("trivy.sarif")));
+
+        JsonNode root = new ObjectMapper().readTree(report.toFile());
+        assertEquals(2, root.get("summary").get("exceptions").get("accepted").asInt());
+        assertEquals(0, root.get("summary").get("exceptions").get("stale").asInt());
+        assertEquals("accepted", root.get("findings").get(0).get("exception").get("state").asText());
+        assertEquals(2, root.get("exceptions").size());
+
+        out.reset();
+        assertEquals(FixFirst.EXIT_OK, run("verify", report.toString(), fixture("trivy.sarif"),
+                "--exceptions", exceptions));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("Exceptions file"),
+                out.toString(StandardCharsets.UTF_8));
+        Files.writeString(Path.of(exceptions), CRITICAL_PAIR.replace("Not used.", "Not used at all."));
+        assertEquals(Verify.EXIT_MISMATCH, run("verify", report.toString(), fixture("trivy.sarif"),
+                "--exceptions", exceptions), "an exceptions file that was edited after the report is different");
+    }
+
+    @Test
     void exceptionsGivenTwiceAreAUsageError(@TempDir Path dir) throws Exception {
         String file = exceptionsFile(dir, CRITICAL_PAIR);
         assertEquals(FixFirst.EXIT_USAGE, run("--run-date", "2027-03-31", "--exceptions", file,

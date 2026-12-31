@@ -1,0 +1,244 @@
+package io.github.ronkatz72.fixfirst.report;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
+import io.github.ronkatz72.fixfirst.exceptions.Exceptions;
+import io.github.ronkatz72.fixfirst.exceptions.ExceptionsFile;
+import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.Severity;
+import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.List;
+
+import static io.github.ronkatz72.fixfirst.report.JsonReportTest.CVE;
+import static io.github.ronkatz72.fixfirst.report.JsonReportTest.code;
+import static io.github.ronkatz72.fixfirst.report.JsonReportTest.json;
+import static io.github.ronkatz72.fixfirst.report.JsonReportTest.raisedByKev;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * What the reports say about exceptions (#96): an accepted finding, one whose exception expired,
+ * and an entry that matches nothing. All data here is invented.
+ */
+class ExceptionsReportTest {
+
+    private static final String FILE = """
+            {"exceptions": [
+              {"cve": "CVE-2021-44228", "package": "org.example:lib",
+               "reason": "Not reachable.", "approvedBy": "A. Name", "expires": "2027-03-31", "ticket": "SEC-1"},
+              {"rule": "sqli", "path": "src/Login.java",
+               "reason": "Input is checked upstream.", "approvedBy": "B. Name", "expires": "2027-01-31"},
+              {"cve": "CVE-2099-0001", "package": "*",
+               "reason": "Was fixed.", "approvedBy": "A. Name", "expires": "2027-12-31"}
+            ]}
+            """;
+
+    @TempDir
+    Path dir;
+
+    private ExceptionsFile file(String json) throws Exception {
+        Path path = dir.resolve("exceptions.json");
+        Files.writeString(path, json, StandardCharsets.UTF_8);
+        return ExceptionsFile.load(path);
+    }
+
+    /**
+     * The same objects for the whole test: an exception is tied to a finding by identity, as
+     * two findings that are equal can still be told apart.
+     */
+    private final List<RankedFinding> ranked = List.of(raisedByKev(), code("sqli", Severity.HIGH, false));
+
+    private List<RankedFinding> findings() {
+        return ranked;
+    }
+
+    private ReportContext context(String json, LocalDate today) throws Exception {
+        ExceptionsFile file = file(json);
+        Exceptions exceptions = Exceptions.apply(file, ranked,
+                Fingerprint.v2(ranked.stream().map(RankedFinding::finding).toList()), today);
+        return new ReportContext(false, null, null, null, 0, null, List.of(),
+                new Inputs(List.of(), null, null, file.sha256()), exceptions);
+    }
+
+    private static String render(ReportFormat format, List<RankedFinding> ranked, ReportContext context)
+            throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        format.write(ranked, context, new PrintStream(out, true, StandardCharsets.UTF_8));
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void theJsonReportMarksTheAcceptedFindingWithTheReasonTheApproverAndTheDay() throws Exception {
+        JsonNode root = json(new JsonReport(), findings(), context(FILE, LocalDate.of(2027, 1, 15)));
+        JsonNode accepted = root.get("findings").get(0).get("exception");
+        assertEquals("accepted", accepted.get("state").asText());
+        assertEquals("Not reachable.", accepted.get("reason").asText());
+        assertEquals("A. Name", accepted.get("approvedBy").asText());
+        assertEquals("2027-03-31", accepted.get("expires").asText());
+        assertEquals("SEC-1", accepted.get("ticket").asText());
+        assertEquals("accepted", root.get("findings").get(1).get("exception").get("state").asText());
+    }
+
+    @Test
+    void theDayAfterAnExceptionExpiresTheFindingIsMarkedExpiredAndCountedAgain() throws Exception {
+        JsonNode root = json(new JsonReport(), findings(), context(FILE, LocalDate.of(2027, 2, 1)));
+        // The second entry expired on 2027-01-31, so on 2027-02-01 the code finding is not accepted.
+        JsonNode code = root.get("findings").get(1);
+        assertEquals("expired", code.get("exception").get("state").asText());
+        JsonNode counts = root.get("summary").get("exceptions");
+        assertEquals(1, counts.get("accepted").asInt());
+        assertEquals(1, counts.get("expired").asInt());
+        assertEquals(1, counts.get("stale").asInt());
+    }
+
+    @Test
+    void theSummaryCountsFindingsAndNotThePerEntryMatchesAndAnEntryThatMatchesNothingIsStale() throws Exception {
+        JsonNode root = json(new JsonReport(), findings(), context(FILE, LocalDate.of(2027, 1, 31)));
+        assertEquals(2, root.get("summary").get("exceptions").get("accepted").asInt(),
+                "on the day of expiry the exception still applies");
+        JsonNode entries = root.get("exceptions");
+        assertEquals(3, entries.size());
+        assertEquals(1, entries.get(0).get("matches").asInt());
+        assertFalse(entries.get(0).get("stale").asBoolean());
+        assertEquals("org.example:lib", entries.get(0).get("package").asText());
+        assertTrue(entries.get(0).get("path").isNull(), "a value the entry does not use is null");
+        assertEquals(0, entries.get(2).get("matches").asInt());
+        assertTrue(entries.get(2).get("stale").asBoolean());
+        assertEquals("CVE-2099-0001", entries.get(2).get("cve").asText());
+    }
+
+    @Test
+    void aFindingWithoutAnExceptionHasANullOneWhenAFileWasGiven() throws Exception {
+        String onlyStale = "{\"exceptions\": [{\"cve\": \"CVE-2099-0001\", \"package\": \"*\", \"reason\": \"r\","
+                + " \"approvedBy\": \"a\", \"expires\": \"2027-12-31\"}]}";
+        JsonNode root = json(new JsonReport(), findings(), context(onlyStale, LocalDate.of(2027, 1, 1)));
+        assertTrue(root.get("findings").get(0).has("exception"));
+        assertTrue(root.get("findings").get(0).get("exception").isNull());
+    }
+
+    @Test
+    void theHashOfTheFileIsRecordedWithTheOtherInputs() throws Exception {
+        ReportContext context = context(FILE, LocalDate.of(2027, 2, 1));
+        JsonNode root = json(new JsonReport(), findings(), context);
+        assertEquals(context.inputs().exceptions(), root.get("inputs").get("exceptions").get("sha256").asText());
+        assertEquals(64, context.inputs().exceptions().length());
+    }
+
+    @Test
+    void aReportMadeWithoutAnExceptionsFileHasNoExceptionsPartAtAll() throws Exception {
+        JsonNode root = json(new JsonReport(), findings(), ReportContext.withoutIntel(false));
+        assertFalse(root.has("exceptions"));
+        assertFalse(root.get("summary").has("exceptions"));
+        assertFalse(root.get("inputs").has("exceptions"));
+        assertFalse(root.get("findings").get(0).has("exception"));
+    }
+
+    @Test
+    void sarifSuppressesTheAcceptedResultWithTheApproverAndTheDayAndNotTheExpiredOne() throws Exception {
+        JsonNode root = json(new SarifReport(), findings(), context(FILE, LocalDate.of(2027, 2, 1)));
+        JsonNode results = root.get("runs").get(0).get("results");
+        JsonNode accepted = results.get(0);
+        JsonNode suppression = accepted.get("suppressions").get(0);
+        assertEquals("external", suppression.get("kind").asText());
+        assertEquals("accepted", suppression.get("status").asText());
+        assertEquals("Accepted by A. Name until 2027-03-31: Not reachable.", suppression.get("justification").asText());
+        JsonNode expired = results.get(1);
+        assertFalse(expired.has("suppressions"), "an expired exception does not close the alert");
+        assertTrue(expired.get("message").get("text").asText().contains("An exception for it expired on 2027-01-31."));
+        assertEquals("expired", expired.get("properties").get("exception").get("state").asText());
+        JsonNode properties = root.get("runs").get(0).get("properties");
+        assertEquals(1, properties.get("summary").get("exceptions").get("accepted").asInt());
+        assertEquals(3, properties.get("exceptions").size());
+    }
+
+    @Test
+    void aFindingTheScannerSuppressedAndAnExceptionAcceptsHasBothSuppressions() throws Exception {
+        RankedFinding suppressed = raisedByKev();
+        Finding f = suppressed.finding();
+        RankedFinding both = new RankedFinding(new Finding(f.tool(), f.ruleId(), f.severity(), f.securitySeverity(),
+                f.message(), f.location(), f.cwes(), f.cves(), true), suppressed.priority(), suppressed.kev(),
+                suppressed.epssCve(), suppressed.epss(), suppressed.epssPercentile(), suppressed.reasons());
+        List<RankedFinding> ranked = List.of(both);
+        ExceptionsFile file = file(FILE);
+        Exceptions exceptions = Exceptions.apply(file, ranked, Fingerprint.v2(List.of(both.finding())),
+                LocalDate.of(2027, 2, 1));
+        ReportContext context = new ReportContext(true, null, null, null, 0, null, List.of(), Inputs.none(), exceptions);
+        JsonNode result = json(new SarifReport(), ranked, context).get("runs").get(0).get("results").get(0);
+        assertEquals(2, result.get("suppressions").size());
+    }
+
+    @Test
+    void theMarkdownReportShowsTheCountsTheAcceptedFindingAndEachStaleEntryAsCodeSpans() throws Exception {
+        String md = render(new MarkdownReport(), findings(), context(FILE, LocalDate.of(2027, 2, 1)));
+        assertTrue(md.contains("- Exceptions: **1 accepted**, 1 expired and counted again, 1 matching no finding\n"), md);
+        assertTrue(md.contains("   - Exception: **accepted** until `2027-03-31` by `A. Name`: `Not reachable.`,"
+                + " ticket `SEC-1`\n"), md);
+        assertTrue(md.contains("   - Exception: **expired** on `2027-01-31` (approved by `B. Name`),"
+                + " so this finding counts again\n"), md);
+        assertTrue(md.contains("- Exception matching no finding: `cve CVE-2099-0001, package *`, expires `2027-12-31`."
+                + " Remove it from the exceptions file if the finding is fixed, or check it for a typo.\n"), md);
+        assertTrue(md.contains("1. **CRITICAL**, score "), "the line the action counts findings by is unchanged");
+    }
+
+    @Test
+    void textFromTheExceptionsFileCannotAddALinkAMentionOrAnEscapeSequenceToAReport() throws Exception {
+        String hostile = "{\"exceptions\": [{\"cve\": \"CVE-2021-44228\", \"package\": \"org.example:lib\","
+                + " \"reason\": \"[click](https://example.invalid) @everyone \\u001b[31mred\","
+                + " \"approvedBy\": \"![x](https://example.invalid/p.png)\", \"expires\": \"2027-03-31\"}]}";
+        ReportContext context = context(hostile, LocalDate.of(2027, 2, 1));
+        String md = render(new MarkdownReport(), findings(), context);
+        assertTrue(md.contains("`[click](https://example.invalid) @everyone [31mred`"), md);
+        assertTrue(md.contains("`![x](https://example.invalid/p.png)`"), md);
+        assertFalse(md.contains("\u001b"));
+        String text = render(new TextReport(), findings(), context);
+        assertFalse(text.contains("\u001b"), text);
+    }
+
+    @Test
+    void theTextReportSaysWhatTheExceptionsDidInTheSummaryAndUnderEachFinding() throws Exception {
+        String text = render(new TextReport(), findings(), context(FILE, LocalDate.of(2027, 2, 1)));
+        assertTrue(text.contains("Exceptions: 1 accepted, 1 expired and counted again, 1 matching no finding"), text);
+        assertTrue(text.contains("     accepted until 2027-03-31 by A. Name: Not reachable. (SEC-1)"), text);
+        assertTrue(text.contains("     exception expired on 2027-01-31 (approved by B. Name),"
+                + " so this finding counts again"), text);
+        assertTrue(text.contains("Exception matching no finding: cve CVE-2099-0001, package * (expires 2027-12-31)."
+                + " Remove it from the exceptions file if the finding is fixed, or check it for a typo."), text);
+        assertTrue(text.contains("  1. CRITICAL"), "the first line of a finding is unchanged: " + text);
+    }
+
+    @Test
+    void anEmptyExceptionsFileStillSaysTheFileWasUsed() throws Exception {
+        ReportContext context = context("{\"exceptions\": []}", LocalDate.of(2027, 2, 1));
+        JsonNode root = json(new JsonReport(), findings(), context);
+        assertEquals(0, root.get("summary").get("exceptions").get("accepted").asInt());
+        assertEquals(0, root.get("exceptions").size());
+        assertTrue(render(new TextReport(), findings(), context)
+                .contains("Exceptions: 0 accepted, 0 expired and counted again, 0 matching no finding"));
+        assertTrue(CVE.startsWith("CVE"));
+    }
+
+    @Test
+    void moreThanTenEntriesThatMatchNothingAreListedTenAtATimeAndTheRestIsCounted() throws Exception {
+        StringBuilder json = new StringBuilder("{\"exceptions\": [");
+        for (int i = 1; i <= 12; i++) {
+            json.append(i == 1 ? "" : ",").append(String.format(
+                    "{\"cve\": \"CVE-2099-%04d\", \"package\": \"*\", \"reason\": \"r\", \"approvedBy\": \"a\","
+                            + " \"expires\": \"2027-12-31\"}", i));
+        }
+        ReportContext context = context(json.append("]}").toString(), LocalDate.of(2027, 2, 1));
+        String text = render(new TextReport(), findings(), context);
+        assertTrue(text.contains("CVE-2099-0010") && !text.contains("CVE-2099-0011"), text);
+        assertTrue(text.contains("and 2 more exceptions matching no finding, all of them are in the JSON report"), text);
+        assertEquals(12, json(new JsonReport(), findings(), context).get("exceptions").size());
+    }
+}

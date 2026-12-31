@@ -412,7 +412,9 @@ public final class FixFirst {
             exceptionNotes(exceptions, ranked, err);
         }
         ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run, coverage,
-                new Inputs(sarifInputs, kev.sha256(), epss.sha256()));
+                new Inputs(sarifInputs, kev.sha256(), epss.sha256(),
+                        exceptionsFile == null ? null : exceptionsFile.sha256()),
+                exceptions);
         if (!values.containsKey("--output")) {
             try {
                 format.write(ranked, context, out);
@@ -489,7 +491,7 @@ public final class FixFirst {
         }
         for (ExceptionEntry stale : exceptions.stale()) {
             warning(err, "an exception matches no finding: " + TextReport.clean(stale.describe())
-                    + " (expires " + stale.expires() + ")");
+                    + " (expires " + stale.expires() + "). " + Exceptions.STALE_ADVICE);
         }
     }
 

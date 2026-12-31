@@ -21,7 +21,7 @@ import java.util.Map;
 public final class Exceptions {
 
     /** No exceptions: nothing is accepted. */
-    public static final Exceptions NONE = new Exceptions(List.of(), List.of(), new IdentityHashMap<>());
+    public static final Exceptions NONE = new Exceptions(false, List.of(), List.of(), new IdentityHashMap<>());
 
     /**
      * An exception that matched a finding.
@@ -36,11 +36,14 @@ public final class Exceptions {
         }
     }
 
+    private final boolean used;
     private final List<ExceptionEntry> entries;
     private final List<Integer> covered;
     private final Map<Finding, Applied> applied;
 
-    private Exceptions(List<ExceptionEntry> entries, List<Integer> covered, Map<Finding, Applied> applied) {
+    private Exceptions(boolean used, List<ExceptionEntry> entries, List<Integer> covered,
+                       Map<Finding, Applied> applied) {
+        this.used = used;
         this.entries = List.copyOf(entries);
         this.covered = List.copyOf(covered);
         this.applied = applied;
@@ -73,7 +76,7 @@ public final class Exceptions {
             }
             covered.add(count);
         }
-        return new Exceptions(entries, covered, applied);
+        return new Exceptions(true, entries, covered, applied);
     }
 
     /** A valid exception beats an expired one; of two of the same kind the later expiry, then the first in the file. */
@@ -120,6 +123,18 @@ public final class Exceptions {
         return wanted.contains(":") && !found.contains(":")
                 && wanted.substring(wanted.lastIndexOf(':') + 1).equals(found);
     }
+
+    /**
+     * True when an exceptions file was given, even an empty one. A report only has its exceptions
+     * part then, so a report of a run without the option stays as it was.
+     */
+    public boolean used() {
+        return used;
+    }
+
+    /** What to do about an entry that matches no finding, for the messages and the reports. */
+    public static final String STALE_ADVICE = "Remove it from the exceptions file if the finding is fixed,"
+            + " or check it for a typo.";
 
     /** The exception that applies to the finding, expired or not, or null when none matches. */
     public Applied of(Finding finding) {
