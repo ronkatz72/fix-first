@@ -753,6 +753,9 @@ class FixFirstTest {
                 "--exceptions", exceptionsFile(dir, CRITICAL_PAIR), fixture("trivy.sarif")),
                 "an exception applies through the day it expires");
         assertFalse(err.toString(StandardCharsets.UTF_8).contains("failing"), err.toString(StandardCharsets.UTF_8));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains(
+                "note: 2 findings are accepted by exceptions and do not count for the failure options"),
+                err.toString(StandardCharsets.UTF_8));
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("CVE-2021-44228"),
                 "an accepted finding stays in the report");
     }

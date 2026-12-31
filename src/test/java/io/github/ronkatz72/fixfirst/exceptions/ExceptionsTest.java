@@ -112,6 +112,27 @@ class ExceptionsTest {
     }
 
     @Test
+    void aPackageWrittenWithoutAGroupDoesNotAcceptTheSameNameFromAnyGroup() throws Exception {
+        Finding old = dependency("CVE-2030-0001", "com.fasterxml.jackson.core:jackson-databind", "2.9.0");
+        Finding other = dependency("CVE-2030-0001", "tools.jackson.core:jackson-databind", "3.0.0");
+        Exceptions result = apply(file(entry("\"cve\": \"CVE-2030-0001\", \"package\": \"jackson-databind\"",
+                "2027-12-31")), DAY, old, other);
+        assertNull(result.of(old));
+        assertNull(result.of(other));
+        assertEquals(1, result.stale().size(), "the entry is reported, so its writer sees it matched nothing");
+    }
+
+    @Test
+    void aPackageWithItsGroupAcceptsOnlyThatGroupsLibraryOfTheSameName() throws Exception {
+        Finding old = dependency("CVE-2030-0001", "com.fasterxml.jackson.core:jackson-databind", "2.9.0");
+        Finding other = dependency("CVE-2030-0001", "tools.jackson.core:jackson-databind", "3.0.0");
+        Exceptions result = apply(file(entry("\"cve\": \"CVE-2030-0001\","
+                + " \"package\": \"com.fasterxml.jackson.core:jackson-databind\"", "2027-12-31")), DAY, old, other);
+        assertTrue(result.of(old).accepts());
+        assertNull(result.of(other));
+    }
+
+    @Test
     void aRuleAndAPathAcceptEveryFindingOfThatRuleInThatFileWhateverItsLine() throws Exception {
         Finding second = code("sqli", "src/Orders.java", 90, "Possible SQL injection, again");
         Finding elsewhere = code("sqli", "src/Users.java", 5, "Possible SQL injection");

@@ -475,6 +475,13 @@ public final class FixFirst {
      * fixed, or an entry with a typo.
      */
     private static void exceptionNotes(Exceptions exceptions, List<RankedFinding> ranked, PrintStream err) {
+        long accepted = exceptions.acceptedCount(ranked);
+        if (accepted > 0) {
+            // The report does not mark them yet, so say here why a finding that is listed does
+            // not count for the failure options.
+            err.println("note: " + accepted + (accepted == 1 ? " finding is accepted by an exception and does not"
+                    : " findings are accepted by exceptions and do not") + " count for the failure options");
+        }
         long expired = exceptions.expiredCount(ranked);
         if (expired > 0) {
             warning(err, expired + (expired == 1 ? " finding has an exception that has expired, so it counts again"

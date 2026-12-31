@@ -107,17 +107,18 @@ public final class Exceptions {
     }
 
     /**
-     * The same package: the same name, or the same artifact when only one of the two names has a
-     * Maven group, as Grype reports Java packages without it.
+     * The same package: the same name, or an entry written with its Maven group for a finding
+     * whose scanner reports Java packages without it, as Grype does. An entry written without a
+     * group only matches a finding that has none, so that it cannot accept a library of the same
+     * name from another group ({@code com.fasterxml.jackson.core:jackson-databind} and
+     * {@code tools.jackson.core:jackson-databind} are different libraries).
      */
     private static boolean sameName(String wanted, String found) {
         if (wanted.equals(found)) {
             return true;
         }
-        boolean wantedGrouped = wanted.contains(":");
-        boolean foundGrouped = found.contains(":");
-        return wantedGrouped != foundGrouped
-                && wanted.substring(wanted.lastIndexOf(':') + 1).equals(found.substring(found.lastIndexOf(':') + 1));
+        return wanted.contains(":") && !found.contains(":")
+                && wanted.substring(wanted.lastIndexOf(':') + 1).equals(found);
     }
 
     /** The exception that applies to the finding, expired or not, or null when none matches. */
