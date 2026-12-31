@@ -816,6 +816,18 @@ class FixFirstTest {
     }
 
     @Test
+    void theWarningAboutAnEntryThatMatchesNothingCleansTheTextOfTheEntry(@TempDir Path dir) throws Exception {
+        String stale = "{\"exceptions\": [{\"cve\": \"CVE-2099-0001\", \"package\": \"lib\\u001b[31m\\nerror: forged\","
+                + " \"reason\": \"r\", \"approvedBy\": \"a\", \"expires\": \"2027-03-31\"}]}";
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-03-31",
+                "--exceptions", exceptionsFile(dir, stale), fixture("trivy.sarif")));
+        String messages = err.toString(StandardCharsets.UTF_8);
+        assertFalse(messages.contains("\u001b"), messages);
+        assertFalse(messages.lines().anyMatch(l -> l.startsWith("error: forged")), messages);
+        assertTrue(messages.contains("package lib[31m error: forged"), messages);
+    }
+
+    @Test
     void anExceptionsFileThatCannotBeUsedStopsTheRunWithTheInputErrorCode(@TempDir Path dir) throws Exception {
         String misspelled = """
                 {"exceptions": [{"cve": "CVE-2021-44228", "package": "*", "reason": "r", "approvedBy": "a",

@@ -426,4 +426,30 @@ class VerifyTest {
         assertEquals(6, verify(report.toString(), a.toString(), b.toString(), "--exceptions", exceptions.toString()));
         assertTrue(hasLine(output(), "not in the report", "Exceptions file"), output());
     }
+
+    @Test
+    void theExceptionsFileAloneIsEnoughToCheckAndTheOtherFilesAreNotGiven() throws Exception {
+        Path exceptions = dir.resolve("exceptions.json");
+        Files.writeString(exceptions, "{\"exceptions\": []}");
+        Path withExceptions = dir.resolve("with-exceptions.json");
+        assertEquals(FixFirst.EXIT_OK, FixFirst.run(new String[] {"--format", "json", "--run-date", "2027-01-01",
+                "--exceptions", exceptions.toString(), "--output", withExceptions.toString(), a.toString()},
+                new PrintStream(out), new PrintStream(err)));
+        out.reset();
+        err.reset();
+
+        assertEquals(6, verify(withExceptions.toString(), "--exceptions", exceptions.toString()));
+        assertTrue(hasLine(output(), "match", "Exceptions file"), output());
+        assertTrue(hasLine(output(), "not given", "a.sarif"), output());
+        assertFalse(errors().contains("no files to check"), errors());
+    }
+
+    @Test
+    void anExceptionsFileGivenTwiceIsAUsageErrorLikeTheOtherDataFiles() throws Exception {
+        Path exceptions = dir.resolve("exceptions.json");
+        Files.writeString(exceptions, "{\"exceptions\": []}");
+        assertEquals(2, verify(report.toString(), "--exceptions", exceptions.toString(), "--exceptions",
+                exceptions.toString()));
+        assertTrue(errors().contains("--exceptions given more than once"), errors());
+    }
 }

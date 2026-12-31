@@ -329,4 +329,45 @@ class ExceptionsReportTest {
         assertEquals(List.of(2, 2), exceptions.covered());
         assertEquals(2, exceptions.acceptedCount(two), "two findings, not the four matches");
     }
+
+    @Test
+    void theMarkdownReportListsTenEntriesThatMatchNothingAndCountsTheRest() throws Exception {
+        StringBuilder json = new StringBuilder("{\"exceptions\": [");
+        for (int i = 1; i <= 12; i++) {
+            json.append(i == 1 ? "" : ",").append(String.format(
+                    "{\"cve\": \"CVE-2099-%04d\", \"package\": \"*\", \"reason\": \"r\", \"approvedBy\": \"a\","
+                            + " \"expires\": \"2027-12-31\"}", i));
+        }
+        String md = render(new MarkdownReport(), findings(), context(json.append("]}").toString(), LocalDate.of(2027, 2, 1)));
+        assertTrue(md.contains("CVE-2099-0010") && !md.contains("CVE-2099-0011"), md);
+        assertEquals(10, md.lines().filter(l -> l.startsWith("- Exception matching no finding: ")).count());
+        assertTrue(md.contains("- and 2 more exceptions matching no finding, all of them are in the JSON report"), md);
+    }
+
+    @Test
+    void theJsonEntriesKeepTheRuleAndPathOfAnEntryAndNullForWhatItDoesNotUse() throws Exception {
+        JsonNode entry = json(new JsonReport(), findings(), context(FILE, LocalDate.of(2027, 2, 1)))
+                .get("exceptions").get(1);
+        assertEquals("sqli", entry.get("rule").asText());
+        assertEquals("src/Login.java", entry.get("path").asText());
+        assertTrue(entry.get("cve").isNull() && entry.get("package").isNull() && entry.get("version").isNull());
+        assertTrue(entry.get("fingerprint").isNull() && entry.get("ticket").isNull());
+        assertEquals("B. Name", entry.get("approvedBy").asText());
+        assertEquals(1, entry.get("matches").asInt());
+    }
+
+    @Test
+    void theTextReportCleansTheApproverTheTicketAndAnEntryThatMatchesNothing() throws Exception {
+        String hostile = "{\"exceptions\": ["
+                + "{\"cve\": \"CVE-2021-44228\", \"package\": \"org.example:lib\", \"reason\": \"r\","
+                + " \"approvedBy\": \"A\\u001b[31m. Name\\u202e\", \"ticket\": \"SEC\\u001b[0m-1\\nforged\","
+                + " \"expires\": \"2027-03-31\"},"
+                + "{\"cve\": \"CVE-2099-0001\", \"package\": \"lib\\u001b[31m\\nforged\", \"reason\": \"r\","
+                + " \"approvedBy\": \"a\", \"expires\": \"2027-12-31\"}]}";
+        String text = render(new TextReport(), findings(), context(hostile, LocalDate.of(2027, 2, 1)));
+        assertFalse(text.contains("\u001b") || text.contains("\u202e"), text);
+        assertTrue(text.contains("accepted until 2027-03-31 by A[31m. Name: r (SEC[0m-1 forged)")
+                || text.contains("accepted until 2027-03-31 by A. Name: r (SEC-1 forged)"), text);
+        assertFalse(text.lines().anyMatch(l -> l.startsWith("forged")), text);
+    }
 }
