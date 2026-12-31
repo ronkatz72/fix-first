@@ -370,4 +370,58 @@ class ExceptionsReportTest {
                 || text.contains("accepted until 2027-03-31 by A. Name: r (SEC-1 forged)"), text);
         assertFalse(text.lines().anyMatch(l -> l.startsWith("forged")), text);
     }
+
+    @Test
+    void aBacktickInTheApproverTheTicketOrAnEntryThatMatchesNothingCannotEndItsCodeSpanInMarkdown() throws Exception {
+        // In a span with one backtick on each side, each of these would end it and show an image.
+        String hostile = "{\"exceptions\": ["
+                + "{\"cve\": \"CVE-2021-44228\", \"package\": \"org.example:lib\", \"reason\": \"r\","
+                + " \"approvedBy\": \"A`![a](https://example.invalid)`\\nB\","
+                + " \"ticket\": \"T`![t](https://example.invalid)`\\n1\", \"expires\": \"2027-03-31\"},"
+                + "{\"rule\": \"sqli\", \"path\": \"src/Login.java\", \"reason\": \"r\","
+                + " \"approvedBy\": \"C`![c](https://example.invalid)`\\nD\", \"expires\": \"2027-01-31\"},"
+                + "{\"cve\": \"CVE-2099-0001\", \"package\": \"P`![p](https://example.invalid)`\\nQ\","
+                + " \"reason\": \"r\", \"approvedBy\": \"a\", \"expires\": \"2027-12-31\"}]}";
+        String md = render(new MarkdownReport(), findings(), context(hostile, LocalDate.of(2027, 2, 1)));
+        assertTrue(md.contains(" by ``A`![a](https://example.invalid)` B``: `r`,"
+                + " ticket ``T`![t](https://example.invalid)` 1``\n"), md);
+        assertTrue(md.contains(" (approved by ``C`![c](https://example.invalid)` D``), so this finding"), md);
+        assertTrue(md.contains("- Exception matching no finding:"
+                + " ``cve CVE-2099-0001, package P`![p](https://example.invalid)` Q``, expires "), md);
+    }
+
+    @Test
+    void theApproverIsCleanedInTheSarifMessageAndForAnExpiredExceptionInTheTextReport() throws Exception {
+        String hostile = "{\"exceptions\": ["
+                + "{\"cve\": \"CVE-2021-44228\", \"package\": \"org.example:lib\", \"reason\": \"r\","
+                + " \"approvedBy\": \"A\\u001b\\u202e\\nB\", \"expires\": \"2027-03-31\"},"
+                + "{\"rule\": \"sqli\", \"path\": \"src/Login.java\", \"reason\": \"r\","
+                + " \"approvedBy\": \"C\\u001b\\u202e\\nD\", \"expires\": \"2027-01-31\"}]}";
+        ReportContext context = context(hostile, LocalDate.of(2027, 2, 1));
+        String message = json(new SarifReport(), findings(), context).get("runs").get(0).get("results").get(0)
+                .get("message").get("text").asText();
+        assertTrue(message.endsWith(" Accepted by A B until 2027-03-31: r"), message);
+        String text = render(new TextReport(), findings(), context);
+        assertTrue(text.contains("     exception expired on 2027-01-31 (approved by C D), so this finding"), text);
+    }
+
+    @Test
+    void theJsonReportCountsMatchesForEachEntryAndEachAcceptedFindingOnce() throws Exception {
+        List<RankedFinding> three = List.of(raisedByKev(), raisedByKev(), code("sqli", Severity.HIGH, false));
+        String json = "{\"exceptions\": ["
+                + "{\"cve\": \"CVE-2021-44228\", \"package\": \"*\", \"reason\": \"r\", \"approvedBy\": \"a\","
+                + " \"expires\": \"2027-03-31\"},"
+                + "{\"cve\": \"CVE-2021-44228\", \"package\": \"org.example:lib\", \"reason\": \"r\","
+                + " \"approvedBy\": \"b\", \"expires\": \"2027-06-30\"}]}";
+        Exceptions exceptions = Exceptions.apply(file(json), three, Fingerprint.v2WithMerged(three),
+                LocalDate.of(2027, 2, 1));
+        JsonNode root = json(new JsonReport(), three, new ReportContext(false, null, null, null, 0, null, List.of(),
+                Inputs.none(), exceptions));
+        assertEquals(2, root.get("exceptions").get(0).get("matches").asInt());
+        assertEquals(2, root.get("exceptions").get(1).get("matches").asInt());
+        assertEquals(2, root.get("summary").get("exceptions").get("accepted").asInt(),
+                "two findings, not the four matches");
+        assertEquals("b", root.get("findings").get(0).get("exception").get("approvedBy").asText(),
+                "of two exceptions that apply, the one that expires last is shown");
+    }
 }

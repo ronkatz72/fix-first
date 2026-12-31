@@ -816,6 +816,27 @@ class FixFirstTest {
     }
 
     @Test
+    void theNotesAboutExceptionsDoNotCountAFindingThatTheScannerSuppressed(@TempDir Path dir) throws Exception {
+        String active = oneResult(dir, "CVE-2030-0001", "error", false);
+        String suppressed = oneResult(dir, "CVE-2030-0002", "error", true);
+        String both = "{\"exceptions\": ["
+                + "{\"rule\": \"CVE-2030-0001\", \"path\": \"pom.xml\", \"reason\": \"r\", \"approvedBy\": \"a\","
+                + " \"expires\": \"2027-03-31\"},"
+                + "{\"rule\": \"CVE-2030-0002\", \"path\": \"pom.xml\", \"reason\": \"r\", \"approvedBy\": \"a\","
+                + " \"expires\": \"2027-03-31\"}]}";
+        String file = exceptionsFile(dir, both);
+
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-03-31", "--exceptions", file, active, suppressed));
+        String accepted = err.toString(StandardCharsets.UTF_8);
+        assertTrue(accepted.contains("note: 1 finding is accepted by an exception"), accepted);
+
+        err.reset();
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-04-01", "--exceptions", file, active, suppressed));
+        String expired = err.toString(StandardCharsets.UTF_8);
+        assertTrue(expired.contains("warning: 1 finding has an exception that has expired"), expired);
+    }
+
+    @Test
     void theWarningAboutAnEntryThatMatchesNothingCleansTheTextOfTheEntry(@TempDir Path dir) throws Exception {
         String stale = "{\"exceptions\": [{\"cve\": \"CVE-2099-0001\", \"package\": \"lib\\u001b[31m\\nerror: forged\","
                 + " \"reason\": \"r\", \"approvedBy\": \"a\", \"expires\": \"2027-03-31\"}]}";
