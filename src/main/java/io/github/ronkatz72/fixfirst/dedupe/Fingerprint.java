@@ -1,18 +1,21 @@
 package io.github.ronkatz72.fixfirst.dedupe;
 
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 /**
@@ -105,6 +108,40 @@ public final class Fingerprint {
                 List<String> parts = new ArrayList<>(group.getKey());
                 parts.add("#" + (i + 1));
                 values.put(inFile.get(i), sha256(parts));
+            }
+        }
+        return values;
+    }
+
+    /**
+     * The {@link #v2} value of each finding as the reports write it, and also of the reports that
+     * were merged into it, for finding a value that was written down before the merge: when a
+     * scanner is added, its report of an issue can be the one shown, with a value of its own.
+     *
+     * <p>The merged reports are numbered together with the findings shown, as in a run without the
+     * other scanner. Such a number can be the one that a report of this run writes for another
+     * finding. A value then means what the report says, and the merged report gets none, so that
+     * one value does not stand for two pieces of work.
+     *
+     * @return each value, by identity; a merged report without one is not in the map
+     */
+    public static Map<Finding, String> v2WithMerged(List<RankedFinding> ranked) {
+        List<Finding> shown = ranked.stream().map(RankedFinding::finding).toList();
+        Map<Finding, String> values = v2(shown);
+        Set<String> numbered = new HashSet<>();
+        for (Finding f : shown) {
+            if (!isDependency(f)) {
+                numbered.add(values.get(f));
+            }
+        }
+        List<Finding> all = new ArrayList<>(shown);
+        ranked.forEach(r -> all.addAll(r.duplicates()));
+        Map<Finding, String> together = v2(all);
+        for (RankedFinding r : ranked) {
+            for (Finding d : r.duplicates()) {
+                if (!numbered.contains(together.get(d))) {
+                    values.put(d, together.get(d));
+                }
             }
         }
         return values;

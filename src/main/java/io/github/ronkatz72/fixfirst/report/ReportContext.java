@@ -1,6 +1,7 @@
 package io.github.ronkatz72.fixfirst.report;
 
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
+import io.github.ronkatz72.fixfirst.exceptions.Exceptions;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.RunCoverage;
 
@@ -25,10 +26,12 @@ import java.util.Objects;
  *                          by whoever runs fix-first, or null when none of it was given
  * @param coverage          what each scanner run says about itself, in the order of the input files
  *                          (empty when no scanner output was read)
- * @param inputs            the SHA-256 of the scanner files and of the KEV and EPSS files
+ * @param inputs            the SHA-256 of the scanner files and of the KEV, EPSS and exceptions files
+ * @param exceptions        what the exceptions file does to the findings, or {@link Exceptions#NONE}
+ *                          when none was given
  */
 public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage,
-                            RunInfo run, List<RunCoverage> coverage, Inputs inputs) {
+                            RunInfo run, List<RunCoverage> coverage, Inputs inputs, Exceptions exceptions) {
 
     /** For {@code byPackage}: every package. */
     public static final int ALL_PACKAGES = Integer.MAX_VALUE;
@@ -39,6 +42,13 @@ public record ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Basel
         }
         coverage = List.copyOf(Objects.requireNonNull(coverage, "coverage"));
         Objects.requireNonNull(inputs, "inputs");
+        Objects.requireNonNull(exceptions, "exceptions");
+    }
+
+    /** A run without exceptions. */
+    public ReportContext(boolean includeSuppressed, Kev kev, Epss epss, Baseline baseline, int byPackage,
+                         RunInfo run, List<RunCoverage> coverage, Inputs inputs) {
+        this(includeSuppressed, kev, epss, baseline, byPackage, run, coverage, inputs, Exceptions.NONE);
     }
 
     /** A run without the hashes of its inputs. */

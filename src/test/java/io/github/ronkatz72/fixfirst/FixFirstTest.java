@@ -816,6 +816,39 @@ class FixFirstTest {
     }
 
     @Test
+    void theNotesAboutExceptionsDoNotCountAFindingThatTheScannerSuppressed(@TempDir Path dir) throws Exception {
+        String active = oneResult(dir, "CVE-2030-0001", "error", false);
+        String suppressed = oneResult(dir, "CVE-2030-0002", "error", true);
+        String both = "{\"exceptions\": ["
+                + "{\"rule\": \"CVE-2030-0001\", \"path\": \"pom.xml\", \"reason\": \"r\", \"approvedBy\": \"a\","
+                + " \"expires\": \"2027-03-31\"},"
+                + "{\"rule\": \"CVE-2030-0002\", \"path\": \"pom.xml\", \"reason\": \"r\", \"approvedBy\": \"a\","
+                + " \"expires\": \"2027-03-31\"}]}";
+        String file = exceptionsFile(dir, both);
+
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-03-31", "--exceptions", file, active, suppressed));
+        String accepted = err.toString(StandardCharsets.UTF_8);
+        assertTrue(accepted.contains("note: 1 finding is accepted by an exception"), accepted);
+
+        err.reset();
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-04-01", "--exceptions", file, active, suppressed));
+        String expired = err.toString(StandardCharsets.UTF_8);
+        assertTrue(expired.contains("warning: 1 finding has an exception that has expired"), expired);
+    }
+
+    @Test
+    void theWarningAboutAnEntryThatMatchesNothingCleansTheTextOfTheEntry(@TempDir Path dir) throws Exception {
+        String stale = "{\"exceptions\": [{\"cve\": \"CVE-2099-0001\", \"package\": \"lib\\u001b[31m\\nerror: forged\","
+                + " \"reason\": \"r\", \"approvedBy\": \"a\", \"expires\": \"2027-03-31\"}]}";
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-03-31",
+                "--exceptions", exceptionsFile(dir, stale), fixture("trivy.sarif")));
+        String messages = err.toString(StandardCharsets.UTF_8);
+        assertFalse(messages.contains("\u001b"), messages);
+        assertFalse(messages.lines().anyMatch(l -> l.startsWith("error: forged")), messages);
+        assertTrue(messages.contains("package lib[31m error: forged"), messages);
+    }
+
+    @Test
     void anExceptionsFileThatCannotBeUsedStopsTheRunWithTheInputErrorCode(@TempDir Path dir) throws Exception {
         String misspelled = """
                 {"exceptions": [{"cve": "CVE-2021-44228", "package": "*", "reason": "r", "approvedBy": "a",
@@ -829,6 +862,52 @@ class FixFirstTest {
         err.reset();
         assertEquals(FixFirst.EXIT_INPUT_ERROR, run("--run-date", "2027-03-31",
                 "--exceptions", dir.resolve("missing.json").toString(), fixture("trivy.sarif")));
+    }
+
+    @Test
+    void theJsonReportRecordsTheExceptionsFileAndVerifyChecksItAgainstTheFile(@TempDir Path dir) throws Exception {
+        String exceptions = exceptionsFile(dir, CRITICAL_PAIR);
+        Path report = dir.resolve("report.json");
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--run-date", "2027-03-31",
+                "--exceptions", exceptions, "--output", report.toString(), fixture("trivy.sarif")));
+
+        JsonNode root = new ObjectMapper().readTree(report.toFile());
+        assertEquals(2, root.get("summary").get("exceptions").get("accepted").asInt());
+        assertEquals(0, root.get("summary").get("exceptions").get("stale").asInt());
+        assertEquals("accepted", root.get("findings").get(0).get("exception").get("state").asText());
+        assertEquals(2, root.get("exceptions").size());
+
+        out.reset();
+        assertEquals(FixFirst.EXIT_OK, run("verify", report.toString(), fixture("trivy.sarif"),
+                "--exceptions", exceptions));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("Exceptions file"),
+                out.toString(StandardCharsets.UTF_8));
+        Files.writeString(Path.of(exceptions), CRITICAL_PAIR.replace("Not used.", "Not used at all."));
+        assertEquals(Verify.EXIT_MISMATCH, run("verify", report.toString(), fixture("trivy.sarif"),
+                "--exceptions", exceptions), "an exceptions file that was edited after the report is different");
+    }
+
+    @Test
+    void anExceptionByFingerprintStillAppliesWhenASecondScannerReportsTheSameIssue(@TempDir Path dir) throws Exception {
+        String result = "{\"version\": \"2.1.0\", \"runs\": [{\"tool\": {\"driver\": {\"name\": \"%s\"}}, \"results\": ["
+                + "{\"ruleId\": \"%s\", \"level\": \"error\", \"message\": {\"text\": \"m\"},"
+                + " \"properties\": {\"tags\": [\"external/cwe/cwe-89\"]}, \"locations\": [{\"physicalLocation\":"
+                + " {\"artifactLocation\": {\"uri\": \"src/A.java\"}, \"region\": {\"startLine\": 5}}}]}]}]}";
+        Path semgrep = Files.writeString(dir.resolve("semgrep.sarif"), result.formatted("Semgrep", "semgrep.sqli"));
+        Path codeql = Files.writeString(dir.resolve("codeql.sarif"), result.formatted("CodeQL", "java/sql-injection"));
+        Path report = dir.resolve("report.json");
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--output", report.toString(), semgrep.toString()));
+        String fingerprint = new ObjectMapper().readTree(report.toFile()).get("findings").get(0)
+                .get("fingerprints").get("fixFirst/v2").asText();
+        String exceptions = exceptionsFile(dir, "{\"exceptions\": [{\"fingerprint\": \"" + fingerprint
+                + "\", \"reason\": \"r\", \"approvedBy\": \"a\", \"expires\": \"2027-12-31\"}]}");
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--output", report.toString(), "--run-date", "2027-01-15",
+                "--fail-on", "high", "--exceptions", exceptions, semgrep.toString(), codeql.toString()));
+        JsonNode root = new ObjectMapper().readTree(report.toFile());
+        assertEquals("CodeQL", root.get("findings").get(0).get("tool").asText(), "the other tool's report is shown");
+        assertEquals(1, root.get("summary").get("exceptions").get("accepted").asInt());
+        assertEquals(0, root.get("summary").get("exceptions").get("stale").asInt());
     }
 
     @Test

@@ -11,8 +11,9 @@ import java.util.regex.Pattern;
  * @param sarif the scanner files, in the order they were given
  * @param kev   the hash of the KEV file, or null when none was given
  * @param epss  the hash of the EPSS file, or null when none was given
+ * @param exceptions the hash of the exceptions file, or null when none was given
  */
-public record Inputs(List<Sarif> sarif, String kev, String epss) {
+public record Inputs(List<Sarif> sarif, String kev, String epss, String exceptions) {
 
     private static final Pattern HEX_64 = Pattern.compile("[0-9a-f]{64}");
 
@@ -37,11 +38,19 @@ public record Inputs(List<Sarif> sarif, String kev, String epss) {
         if (epss != null) {
             requireHash(epss);
         }
+        if (exceptions != null) {
+            requireHash(exceptions);
+        }
+    }
+
+    /** Inputs without an exceptions file. */
+    public Inputs(List<Sarif> sarif, String kev, String epss) {
+        this(sarif, kev, epss, null);
     }
 
     /** No inputs known: no scanner files and no data files. */
     public static Inputs none() {
-        return new Inputs(List.of(), null, null);
+        return new Inputs(List.of(), null, null, null);
     }
 
     private static void requireHash(String value) {

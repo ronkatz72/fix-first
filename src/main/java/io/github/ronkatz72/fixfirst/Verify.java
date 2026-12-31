@@ -39,6 +39,7 @@ final class Verify {
             Options:
               --kev FILE             The KEV file the report was made with.
               --epss FILE            The EPSS file the report was made with.
+              --exceptions FILE      The exceptions file the report was made with.
               -h, --help             Show this help and exit.
               --                     Treat every following argument as a file.
 
@@ -95,6 +96,7 @@ final class Verify {
         List<String> positional = new ArrayList<>();
         String kevArg = null;
         String epssArg = null;
+        String exceptionsArg = null;
         boolean help = false;
         boolean optionsEnded = false;
         String usageError = null;
@@ -108,7 +110,7 @@ final class Verify {
                 help = true;
             } else {
                 String name = arg.contains("=") ? arg.substring(0, arg.indexOf('=')) : arg;
-                if (!"--kev".equals(name) && !"--epss".equals(name)) {
+                if (!"--kev".equals(name) && !"--epss".equals(name) && !"--exceptions".equals(name)) {
                     usageError = usageError != null ? usageError : "unknown option: " + arg;
                     continue;
                 }
@@ -121,12 +123,15 @@ final class Verify {
                     usageError = usageError != null ? usageError : "missing value for " + name;
                     continue;
                 }
-                if ("--kev".equals(name) ? kevArg != null : epssArg != null) {
+                String earlier = "--kev".equals(name) ? kevArg : "--epss".equals(name) ? epssArg : exceptionsArg;
+                if (earlier != null) {
                     usageError = usageError != null ? usageError : name + " given more than once";
                 } else if ("--kev".equals(name)) {
                     kevArg = value;
-                } else {
+                } else if ("--epss".equals(name)) {
                     epssArg = value;
+                } else {
+                    exceptionsArg = value;
                 }
             }
         }
@@ -137,7 +142,8 @@ final class Verify {
         if (usageError == null && positional.isEmpty()) {
             usageError = "no report given";
         }
-        if (usageError == null && positional.size() == 1 && kevArg == null && epssArg == null) {
+        if (usageError == null && positional.size() == 1 && kevArg == null && epssArg == null
+                && exceptionsArg == null) {
             // Nothing to compare: that must not look like a success.
             usageError = "no files to check";
         }
@@ -151,6 +157,7 @@ final class Verify {
         List<Recorded> recordedSarif = new ArrayList<>();
         String recordedKev;
         String recordedEpss;
+        String recordedExceptions;
         try {
             JsonNode inputs = readInputs(reportFile);
             JsonNode sarif = inputs.get("sarif");
@@ -164,6 +171,7 @@ final class Verify {
             }
             recordedKev = recordedHash(inputs, "kev");
             recordedEpss = recordedHash(inputs, "epss");
+            recordedExceptions = recordedHash(inputs, "exceptions");
         } catch (IOException e) {
             err.println("fix-first verify: " + TextReport.clean(String.valueOf(e.getMessage())));
             return FixFirst.EXIT_INPUT_ERROR;
@@ -172,6 +180,7 @@ final class Verify {
         List<Given> givenSarif = new ArrayList<>();
         String givenKev = null;
         String givenEpss = null;
+        String givenExceptions = null;
         try {
             for (String file : positional.subList(1, positional.size())) {
                 Path path = Path.of(file);
@@ -184,6 +193,9 @@ final class Verify {
             }
             if (epssArg != null) {
                 givenEpss = sha256Of(Path.of(epssArg), err, announceFromBytes);
+            }
+            if (exceptionsArg != null) {
+                givenExceptions = sha256Of(Path.of(exceptionsArg), err, announceFromBytes);
             }
         } catch (IOException e) {
             err.println("fix-first verify: " + TextReport.clean(String.valueOf(e.getMessage())));
@@ -251,7 +263,8 @@ final class Verify {
 
         String kev = compare("KEV file", recordedKev, givenKev, lines);
         String epss = compare("EPSS file", recordedEpss, givenEpss, lines);
-        for (String status : new String[] {kev, epss}) {
+        String exceptions = compare("Exceptions file", recordedExceptions, givenExceptions, lines);
+        for (String status : new String[] {kev, epss, exceptions}) {
             if (status != null) {
                 total++;
                 if (!MATCH.equals(status)) {

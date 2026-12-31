@@ -224,4 +224,64 @@ class ExceptionsTest {
         assertNull(result.of(a));
         assertTrue(result.of(b).accepts());
     }
+
+    /** The same issue as a finding of {@link #code}, reported by another tool, which is the one shown. */
+    private static RankedFinding shownByCodeQl(Finding merged) {
+        Finding shown = new Finding("CodeQL", "java/sql-injection", Severity.HIGH, 8.8, "Query built from user input",
+                merged.location(), Set.of("CWE-89"), Set.of(), false);
+        return new RankedFinding(shown, shown.severity(), null, null, null, null, List.of(), List.of(merged));
+    }
+
+    private static String fingerprintEntry(String fingerprint) {
+        return entry("\"fingerprint\": \"" + fingerprint + "\"", "2027-12-31");
+    }
+
+    @Test
+    void aFingerprintWrittenDownBeforeAScannerWasAddedStillAcceptsTheMergedFinding() throws Exception {
+        String before = Fingerprint.v2(List.of(SQLI)).get(SQLI);
+        List<RankedFinding> ranked = List.of(shownByCodeQl(SQLI));
+        Exceptions result = Exceptions.apply(file(fingerprintEntry(before)), ranked,
+                Fingerprint.v2WithMerged(ranked), DAY);
+        assertTrue(result.accepts(ranked.get(0)));
+        assertTrue(result.stale().isEmpty());
+    }
+
+    @Test
+    void theSecondOfTwoIdenticalFindingsKeepsItsFingerprintWhenItIsMerged() throws Exception {
+        Finding second = code("sqli", "src/Orders.java", 80, "Possible SQL injection");
+        String before = Fingerprint.v2(List.of(SQLI, second)).get(second);
+        List<RankedFinding> ranked = List.of(ranked(SQLI), shownByCodeQl(second));
+        Exceptions result = Exceptions.apply(file(fingerprintEntry(before)), ranked,
+                Fingerprint.v2WithMerged(ranked), DAY);
+        assertFalse(result.accepts(ranked.get(0)), "the first one was not approved");
+        assertTrue(result.accepts(ranked.get(1)));
+    }
+
+    @Test
+    void aFingerprintThatTheReportWritesForOneFindingDoesNotAlsoAcceptAMergedOne() throws Exception {
+        // With the first one merged, the report numbers the second as #1.
+        Finding second = code("sqli", "src/Orders.java", 80, "Possible SQL injection");
+        List<RankedFinding> ranked = List.of(shownByCodeQl(SQLI), ranked(second));
+        String inReport = Fingerprint.v2(ranked.stream().map(RankedFinding::finding).toList()).get(second);
+        Exceptions result = Exceptions.apply(file(fingerprintEntry(inReport)), ranked,
+                Fingerprint.v2WithMerged(ranked), DAY);
+        assertFalse(result.accepts(ranked.get(0)));
+        assertTrue(result.accepts(ranked.get(1)));
+        assertEquals(List.of(1), result.covered());
+    }
+
+    @Test
+    void aDependencyFingerprintAcceptsAMergedReportNextToAnotherFindingWithTheSameOne() throws Exception {
+        // The value has the manifest's file name and not its folder, so two modules share it.
+        Finding other = new Finding("Grype", "GHSA-jfh8-c2jp-5v3q", Severity.HIGH, 9.8, LOG4J.message(),
+                LOG4J.location(), Set.of(), Set.of("CVE-2021-44228", "CVE-2021-45046"), false);
+        RankedFinding merged = new RankedFinding(other, other.severity(), null, null, null, null, List.of(),
+                List.of(LOG4J));
+        Finding module = new Finding(LOG4J.tool(), LOG4J.ruleId(), LOG4J.severity(), LOG4J.securitySeverity(),
+                LOG4J.message(), new Location("module/pom.xml", 3), Set.of(), LOG4J.cves(), false);
+        List<RankedFinding> ranked = List.of(merged, ranked(module));
+        Exceptions result = Exceptions.apply(file(fingerprintEntry(Fingerprint.v2(List.of(LOG4J)).get(LOG4J))),
+                ranked, Fingerprint.v2WithMerged(ranked), DAY);
+        assertEquals(List.of(2), result.covered());
+    }
 }

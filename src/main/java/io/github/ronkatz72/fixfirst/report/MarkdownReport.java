@@ -1,6 +1,8 @@
 package io.github.ronkatz72.fixfirst.report;
 
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
+import io.github.ronkatz72.fixfirst.exceptions.ExceptionEntry;
+import io.github.ronkatz72.fixfirst.exceptions.Exceptions;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.RunCoverage;
@@ -80,13 +82,13 @@ public final class MarkdownReport implements ReportFormat {
             md.append("\n### Findings\n\n");
             int rank = 1;
             for (RankedFinding r : active) {
-                finding(md, (rank++) + ". ", r, state(baseline, r, v2));
+                finding(md, (rank++) + ". ", r, state(baseline, r, v2), context.exceptions().of(r.finding()));
             }
         }
         if (context.includeSuppressed() && !suppressed.isEmpty()) {
             md.append("\n### Suppressed by the scanner (").append(suppressed.size()).append("), not ranked\n\n");
             for (RankedFinding r : suppressed) {
-                finding(md, "- ", r, state(baseline, r, v2));
+                finding(md, "- ", r, state(baseline, r, v2), context.exceptions().of(r.finding()));
             }
         }
         return md.toString();
@@ -144,6 +146,9 @@ public final class MarkdownReport implements ReportFormat {
                     ? " more suppressed by the scanner, listed separately at the end\n"
                     : " more suppressed by the scanner, not listed (use `--include-suppressed`)\n");
         }
+        if (context.exceptions().used()) {
+            exceptionLines(md, context.exceptions(), active);
+        }
         Baseline baseline = context.baseline();
         if (baseline != null) {
             Map<Baseline.State, Integer> states = baseline.count(active, v2);
@@ -161,6 +166,35 @@ public final class MarkdownReport implements ReportFormat {
         }
         if (context.run() != null) {
             md.append("- Scan run: ").append(code(String.join(", ", context.run().parts()))).append('\n');
+        }
+    }
+
+    private static final int MAX_STALE_LISTED = Exceptions.MAX_STALE_LISTED;
+
+    /**
+     * Text from the exceptions file in a code span, at most this long: a long value must not
+     * push the findings out of the part of the report that the action shows. The JSON report
+     * has the whole value.
+     */
+    private static final int MAX_EXCEPTION_TEXT = 200;
+
+    private static String exceptionCode(String value) {
+        return code(value.length() > MAX_EXCEPTION_TEXT ? value.substring(0, MAX_EXCEPTION_TEXT - 3) + "..." : value);
+    }
+
+    /** The counts of what the exceptions did, then each entry that matches no finding. */
+    private static void exceptionLines(StringBuilder md, Exceptions exceptions, List<RankedFinding> active) {
+        List<ExceptionEntry> stale = exceptions.stale();
+        md.append("- Exceptions: **").append(exceptions.acceptedCount(active)).append(" accepted**, ")
+                .append(exceptions.expiredCount(active)).append(" expired and counted again, ")
+                .append(stale.size()).append(" matching no finding\n");
+        for (ExceptionEntry e : stale.subList(0, Math.min(stale.size(), MAX_STALE_LISTED))) {
+            md.append("- Exception matching no finding: ").append(exceptionCode(e.describe())).append(", expires ")
+                    .append(code(e.expires().toString())).append(". ").append(Exceptions.STALE_ADVICE).append('\n');
+        }
+        if (stale.size() > MAX_STALE_LISTED) {
+            md.append("- and ").append(stale.size() - MAX_STALE_LISTED)
+                    .append(" more exceptions matching no finding, all of them are in the JSON report\n");
         }
     }
 
@@ -254,7 +288,8 @@ public final class MarkdownReport implements ReportFormat {
      * baseline state is a line of its own, as fix-first's own word, so that no scanner text
      * can imitate it.
      */
-    private static void finding(StringBuilder md, String marker, RankedFinding r, String state) {
+    private static void finding(StringBuilder md, String marker, RankedFinding r, String state,
+                                Exceptions.Applied exception) {
         Finding f = r.finding();
         String indent = " ".repeat(marker.length());
         String score = f.securitySeverity() != null
@@ -266,6 +301,19 @@ public final class MarkdownReport implements ReportFormat {
             md.append(indent).append("- State: **").append(state).append("**\n");
         }
         md.append(indent).append("- Location: ").append(code(f.location().toString())).append('\n');
+        if (exception != null) {
+            ExceptionEntry e = exception.entry();
+            // The reason, the approver and the ticket are text from the exceptions file: code spans.
+            if (exception.accepts()) {
+                md.append(indent).append("- Exception: **accepted** until ").append(code(e.expires().toString()))
+                        .append(" by ").append(exceptionCode(e.approvedBy())).append(": ").append(exceptionCode(e.reason()))
+                        .append(e.ticket() == null ? "" : ", ticket " + exceptionCode(e.ticket())).append('\n');
+            } else {
+                md.append(indent).append("- Exception: **expired** on ").append(code(e.expires().toString()))
+                        .append(" (approved by ").append(exceptionCode(e.approvedBy()))
+                        .append(f.suppressed() ? ")\n" : "), so this finding counts again\n");
+            }
+        }
 
         List<String> tags = new ArrayList<>();
         f.cves().stream().sorted().forEach(c -> tags.add(code(c)));

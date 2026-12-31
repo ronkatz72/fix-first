@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
 import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
+import io.github.ronkatz72.fixfirst.exceptions.ExceptionEntry;
+import io.github.ronkatz72.fixfirst.exceptions.Exceptions;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.RunCoverage;
@@ -84,10 +86,18 @@ public final class JsonReport implements ReportFormat {
         if (baseline != null) {
             summary.set("baseline", comparison(baseline, active, ranked, v2));
         }
+        Exceptions exceptions = context.exceptions();
+        if (exceptions.used()) {
+            summary.set("exceptions", exceptionCounts(exceptions, active));
+        }
         root.set("summary", summary);
         root.set("intel", intel(context));
         root.set("coverage", coverage(context));
         root.set("inputs", inputs(context.inputs()));
+        // Only when an exceptions file was given, like "baseline": a report without it stays as it was.
+        if (exceptions.used()) {
+            root.set("exceptions", exceptionEntries(exceptions));
+        }
 
         ArrayNode findings = root.putArray("findings");
         int rank = 1;
@@ -96,6 +106,7 @@ public final class JsonReport implements ReportFormat {
             node.put("rank", rank++);
             node.setAll(finding(r, v2));
             putState(node, baseline, r, v2);
+            putException(node, exceptions, r);
             findings.add(node);
         }
         root.set("packages", packages(active, v2, context.kevCatalog()));
@@ -104,6 +115,7 @@ public final class JsonReport implements ReportFormat {
             for (RankedFinding r : suppressed) {
                 ObjectNode node = finding(r, v2);
                 putState(node, baseline, r, v2);
+                putException(node, exceptions, r);
                 list.add(node);
             }
         }
@@ -139,6 +151,65 @@ public final class JsonReport implements ReportFormat {
         if (baseline != null) {
             node.put("baseline", baseline.stateOf(r, v2.get(r.finding())).label());
         }
+    }
+
+    /**
+     * How many of the findings in the report are accepted, how many have an exception that
+     * expired (and count again), and how many entries of the file match no finding at all.
+     */
+    private static ObjectNode exceptionCounts(Exceptions exceptions, List<RankedFinding> active) {
+        ObjectNode node = NODES.objectNode();
+        node.put("accepted", exceptions.acceptedCount(active));
+        node.put("expired", exceptions.expiredCount(active));
+        node.put("stale", exceptions.stale().size());
+        return node;
+    }
+
+    /**
+     * The entries of the exceptions file, in its order, each with how many findings it matched.
+     * A value the entry does not use is null, so every key is always there. {@code stale} is true
+     * for an entry that matched no finding.
+     */
+    private static ArrayNode exceptionEntries(Exceptions exceptions) {
+        ArrayNode list = NODES.arrayNode();
+        for (int i = 0; i < exceptions.entries().size(); i++) {
+            ExceptionEntry e = exceptions.entries().get(i);
+            ObjectNode node = list.addObject();
+            node.put("fingerprint", e.fingerprint());
+            node.put("cve", e.cve());
+            node.put("package", e.pkg());
+            node.put("version", e.version());
+            node.put("rule", e.rule());
+            node.put("path", e.path());
+            node.put("reason", e.reason());
+            node.put("approvedBy", e.approvedBy());
+            node.put("expires", e.expires().toString());
+            node.put("ticket", e.ticket());
+            node.put("matches", exceptions.covered().get(i));
+            node.put("stale", exceptions.covered().get(i) == 0);
+        }
+        return list;
+    }
+
+    /**
+     * Whether an exception accepts the finding, or has expired. Written as null for a finding
+     * with none, and only when an exceptions file was given.
+     */
+    static void putException(ObjectNode node, Exceptions exceptions, RankedFinding r) {
+        if (!exceptions.used()) {
+            return;
+        }
+        Exceptions.Applied applied = exceptions.of(r.finding());
+        if (applied == null) {
+            node.putNull("exception");
+            return;
+        }
+        ObjectNode exception = node.putObject("exception");
+        exception.put("state", applied.accepts() ? "accepted" : "expired");
+        exception.put("reason", applied.entry().reason());
+        exception.put("approvedBy", applied.entry().approvedBy());
+        exception.put("expires", applied.entry().expires().toString());
+        exception.put("ticket", applied.entry().ticket());
     }
 
     private static ObjectNode summary(List<RankedFinding> active, int suppressed) {
@@ -222,6 +293,10 @@ public final class JsonReport implements ReportFormat {
         }
         putHash(node, "kev", inputs.kev());
         putHash(node, "epss", inputs.epss());
+        // Only when given, so that the inputs of a report without exceptions stay as they were.
+        if (inputs.exceptions() != null) {
+            putHash(node, "exceptions", inputs.exceptions());
+        }
         return node;
     }
 
