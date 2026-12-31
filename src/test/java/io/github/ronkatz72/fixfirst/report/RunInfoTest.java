@@ -162,4 +162,11 @@ class RunInfoTest {
     void noValueMeansNoRunInformationAtAll() {
         assertNull(RunInfo.ofOrNull(null, null, null));
     }
+
+    @Test
+    void theDayIsTheDateAsGivenOrTheUtcDatePartOfTheInstant() {
+        assertEquals(java.time.LocalDate.of(2026, 12, 26), new RunInfo("2026-12-26", null, null).day());
+        assertEquals(java.time.LocalDate.of(2026, 12, 26), new RunInfo("2026-12-26T23:59:59Z", null, null).day());
+        assertEquals(null, new RunInfo(null, "run-1", null).day());
+    }
 }
