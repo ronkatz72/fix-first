@@ -63,6 +63,14 @@ public record RunInfo(String date, String id, String commit) {
         return DATE.matcher(date).matches() ? date + "T00:00:00Z" : date;
     }
 
+    /**
+     * The day of the run as a date, in UTC: the date as given, or the date part of the instant.
+     * Null when there is no date.
+     */
+    public LocalDate day() {
+        return date == null ? null : LocalDate.parse(date.substring(0, 10));
+    }
+
     /** The commit shortened for people. Null when there is no commit. */
     public String shortCommit() {
         return commit == null ? null : commit.substring(0, SHORT_COMMIT);

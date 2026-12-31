@@ -716,6 +716,129 @@ class FixFirstTest {
                 "the report is written before the run fails");
     }
 
+    private static final String CRITICAL_PAIR = """
+            {"exceptions": [
+              {"cve": "CVE-2021-44228", "package": "org.apache.logging.log4j:log4j-core",
+               "reason": "Not reachable.", "approvedBy": "A. Name", "expires": "2027-03-31", "ticket": "SEC-1"},
+              {"cve": "CVE-2022-42889", "package": "org.apache.commons:commons-text",
+               "reason": "Not used.", "approvedBy": "A. Name", "expires": "2027-03-31"}
+            ]}
+            """;
+
+    private String exceptionsFile(Path dir, String json) throws Exception {
+        return Files.writeString(dir.resolve("exceptions.json"), json, StandardCharsets.UTF_8).toString();
+    }
+
+    @Test
+    void exceptionsNeedARunDateBecauseFixFirstDoesNotReadTheClock(@TempDir Path dir) throws Exception {
+        assertEquals(FixFirst.EXIT_USAGE, run("--exceptions", exceptionsFile(dir, CRITICAL_PAIR),
+                fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .contains("--exceptions needs --run-date, because fix-first does not read the clock"),
+                err.toString(StandardCharsets.UTF_8));
+        err.reset();
+        assertEquals(FixFirst.EXIT_USAGE, run("--exceptions", exceptionsFile(dir, CRITICAL_PAIR),
+                "--run-id", "build-7", fixture("trivy.sarif")), "a run id alone is not the date");
+    }
+
+    @Test
+    void failOnCountsEveryCriticalFindingUntilExceptionsAcceptThem(@TempDir Path dir) throws Exception {
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "critical", fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("failing: 2 findings"),
+                err.toString(StandardCharsets.UTF_8));
+        out.reset();
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--fail-on", "critical", "--run-date", "2027-03-31",
+                "--exceptions", exceptionsFile(dir, CRITICAL_PAIR), fixture("trivy.sarif")),
+                "an exception applies through the day it expires");
+        assertFalse(err.toString(StandardCharsets.UTF_8).contains("failing"), err.toString(StandardCharsets.UTF_8));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains(
+                "note: 2 findings are accepted by exceptions and do not count for the failure options"),
+                err.toString(StandardCharsets.UTF_8));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("CVE-2021-44228"),
+                "an accepted finding stays in the report");
+    }
+
+    @Test
+    void theDayAfterAnExceptionExpiresItsFindingCountsAgainAndTheRunSaysSo(@TempDir Path dir) throws Exception {
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "critical", "--run-date", "2027-04-01",
+                "--exceptions", exceptionsFile(dir, CRITICAL_PAIR), fixture("trivy.sarif")));
+        String messages = err.toString(StandardCharsets.UTF_8);
+        assertTrue(messages.contains("warning: 2 findings have an exception that has expired, so they count again"),
+                messages);
+        assertTrue(messages.contains("failing: 2 findings"), messages);
+    }
+
+    @Test
+    void aRunDateWithATimeIsReducedToItsUtcDayForTheExpiry(@TempDir Path dir) throws Exception {
+        assertEquals(FixFirst.EXIT_OK, run("--fail-on", "critical", "--run-date", "2027-03-31T23:59:59Z",
+                "--exceptions", exceptionsFile(dir, CRITICAL_PAIR), fixture("trivy.sarif")));
+        err.reset();
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "critical", "--run-date", "2027-04-01T00:00:00Z",
+                "--exceptions", exceptionsFile(dir, CRITICAL_PAIR), fixture("trivy.sarif")));
+    }
+
+    @Test
+    void anAcceptedFindingDoesNotCountForFailOnNewOrFailOnRaised(@TempDir Path dir) throws Exception {
+        String baseline = baselineOf(dir, scanOfLibrary(dir, "before.sarif", "CVE-2030-0001"));
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--baseline", baseline, "--fail-on-new", "critical",
+                fixture("trivy.sarif")));
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline, "--fail-on-new", "critical",
+                "--run-date", "2027-03-31", "--exceptions", exceptionsFile(dir, CRITICAL_PAIR),
+                fixture("trivy.sarif")));
+
+        String after = scanOfLibrary(dir, "after.sarif", "CVE-2030-0001", "CVE-2030-0002");
+        err.reset();
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--baseline", baseline, "--fail-on-raised", "high", after));
+        String accept = """
+                {"exceptions": [{"cve": "CVE-2030-0002", "package": "org.example:lib",
+                  "reason": "Not reachable.", "approvedBy": "A. Name", "expires": "2027-03-31"}]}
+                """;
+        err.reset();
+        assertEquals(FixFirst.EXIT_OK, run("--baseline", baseline, "--fail-on-raised", "high",
+                "--run-date", "2027-03-31", "--exceptions", exceptionsFile(dir, accept), after));
+    }
+
+    @Test
+    void anExceptionThatMatchesNothingIsWarnedAboutAndTheRunStillPasses(@TempDir Path dir) throws Exception {
+        String stale = """
+                {"exceptions": [{"cve": "CVE-2099-0001", "package": "*", "reason": "Fixed since.",
+                  "approvedBy": "A. Name", "expires": "2027-03-31"}]}
+                """;
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-03-31",
+                "--exceptions", exceptionsFile(dir, stale), fixture("trivy.sarif")));
+        String messages = err.toString(StandardCharsets.UTF_8);
+        assertTrue(messages.contains("warning: an exception matches no finding: cve CVE-2099-0001, package *"
+                + " (expires 2027-03-31)"), messages);
+    }
+
+    @Test
+    void anExceptionsFileThatCannotBeUsedStopsTheRunWithTheInputErrorCode(@TempDir Path dir) throws Exception {
+        String misspelled = """
+                {"exceptions": [{"cve": "CVE-2021-44228", "package": "*", "reason": "r", "approvedBy": "a",
+                  "expire": "2027-03-31"}]}
+                """;
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run("--run-date", "2027-03-31",
+                "--exceptions", exceptionsFile(dir, misspelled), fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("has an unknown key \"expire\""),
+                err.toString(StandardCharsets.UTF_8));
+        assertEquals("", out.toString(StandardCharsets.UTF_8), "no report is written without the exceptions");
+        err.reset();
+        assertEquals(FixFirst.EXIT_INPUT_ERROR, run("--run-date", "2027-03-31",
+                "--exceptions", dir.resolve("missing.json").toString(), fixture("trivy.sarif")));
+    }
+
+    @Test
+    void exceptionsGivenTwiceAreAUsageError(@TempDir Path dir) throws Exception {
+        String file = exceptionsFile(dir, CRITICAL_PAIR);
+        assertEquals(FixFirst.EXIT_USAGE, run("--run-date", "2027-03-31", "--exceptions", file,
+                "--exceptions", file, fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("--exceptions given more than once"));
+    }
+
     @Test
     void aScannerThatReportsNothingAnymoreIsWarnedAboutAndTheRunStillPasses(@TempDir Path dir) throws Exception {
         String baseline = baselineOf(dir, fixture("trivy.sarif"), fixture("gitleaks.sarif"));

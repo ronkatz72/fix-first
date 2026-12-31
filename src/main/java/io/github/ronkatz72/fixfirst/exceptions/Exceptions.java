@@ -1,0 +1,167 @@
+package io.github.ronkatz72.fixfirst.exceptions;
+
+import io.github.ronkatz72.fixfirst.dedupe.PackageRef;
+import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.ManifestPath;
+import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What the exceptions of a file do to the findings of one run (#96). The findings are not changed:
+ * this says which of them are accepted, and the report and the failure options go by it.
+ *
+ * <p>The day is given, never read from a clock, so the same input gives the same result. An
+ * exception applies through the day it expires and no longer on the day after.
+ */
+public final class Exceptions {
+
+    /** No exceptions: nothing is accepted. */
+    public static final Exceptions NONE = new Exceptions(List.of(), List.of(), new IdentityHashMap<>());
+
+    /**
+     * An exception that matched a finding.
+     *
+     * @param entry   the entry
+     * @param expired true when the entry had expired on the day of the run, so that it does not
+     *                accept the finding and only says that it once did
+     */
+    public record Applied(ExceptionEntry entry, boolean expired) {
+        public boolean accepts() {
+            return !expired;
+        }
+    }
+
+    private final List<ExceptionEntry> entries;
+    private final List<Integer> covered;
+    private final Map<Finding, Applied> applied;
+
+    private Exceptions(List<ExceptionEntry> entries, List<Integer> covered, Map<Finding, Applied> applied) {
+        this.entries = List.copyOf(entries);
+        this.covered = List.copyOf(covered);
+        this.applied = applied;
+    }
+
+    /**
+     * @param ranked       the ranked findings of the run
+     * @param fingerprints each finding's {@code fixFirst/v2} value, by identity, as
+     *                     {@link io.github.ronkatz72.fixfirst.dedupe.Fingerprint#v2} gives it
+     * @param today        the day of the run, from --run-date
+     */
+    public static Exceptions apply(ExceptionsFile file, List<RankedFinding> ranked,
+                                   Map<Finding, String> fingerprints, LocalDate today) {
+        List<ExceptionEntry> entries = file.entries();
+        List<Integer> covered = new ArrayList<>();
+        Map<Finding, Applied> applied = new IdentityHashMap<>();
+        for (ExceptionEntry entry : entries) {
+            int count = 0;
+            for (RankedFinding r : ranked) {
+                Finding f = r.finding();
+                if (!matches(entry, f, fingerprints.get(f))) {
+                    continue;
+                }
+                count++;
+                Applied candidate = new Applied(entry, !entry.validOn(today));
+                Applied current = applied.get(f);
+                if (current == null || better(candidate, current)) {
+                    applied.put(f, candidate);
+                }
+            }
+            covered.add(count);
+        }
+        return new Exceptions(entries, covered, applied);
+    }
+
+    /** A valid exception beats an expired one; of two of the same kind the later expiry, then the first in the file. */
+    private static boolean better(Applied candidate, Applied current) {
+        if (candidate.accepts() != current.accepts()) {
+            return candidate.accepts();
+        }
+        return candidate.entry().expires().isAfter(current.entry().expires());
+    }
+
+    static boolean matches(ExceptionEntry entry, Finding f, String fingerprint) {
+        if (entry.fingerprint() != null && !entry.fingerprint().equals(fingerprint)) {
+            return false;
+        }
+        if (entry.cve() != null && !f.cves().contains(entry.cve())) {
+            return false;
+        }
+        if (entry.pkg() != null && !ExceptionEntry.ANY_PACKAGE.equals(entry.pkg())) {
+            PackageRef pkg = PackageRef.of(f).orElse(null);
+            if (pkg == null || !sameName(entry.pkg(), pkg.name())) {
+                return false;
+            }
+            if (entry.version() != null && !entry.version().equals(pkg.version())) {
+                return false;
+            }
+        }
+        if (entry.rule() != null && !entry.rule().equals(f.ruleId())) {
+            return false;
+        }
+        return entry.path() == null || entry.path().equals(ManifestPath.normalize(f.location().uri()));
+    }
+
+    /**
+     * The same package: the same name, or an entry written with its Maven group for a finding
+     * whose scanner reports Java packages without it, as Grype does. An entry written without a
+     * group only matches a finding that has none, so that it cannot accept a library of the same
+     * name from another group ({@code com.fasterxml.jackson.core:jackson-databind} and
+     * {@code tools.jackson.core:jackson-databind} are different libraries).
+     */
+    private static boolean sameName(String wanted, String found) {
+        if (wanted.equals(found)) {
+            return true;
+        }
+        return wanted.contains(":") && !found.contains(":")
+                && wanted.substring(wanted.lastIndexOf(':') + 1).equals(found);
+    }
+
+    /** The exception that applies to the finding, expired or not, or null when none matches. */
+    public Applied of(Finding finding) {
+        return applied.get(finding);
+    }
+
+    /** True when a valid exception accepts the finding. An expired one does not. */
+    public boolean accepts(RankedFinding r) {
+        Applied a = applied.get(r.finding());
+        return a != null && a.accepts();
+    }
+
+    /** How many ranked findings each entry matched, in the order of the file. */
+    public List<Integer> covered() {
+        return covered;
+    }
+
+    public List<ExceptionEntry> entries() {
+        return entries;
+    }
+
+    /** The entries that matched no finding, in the order of the file. */
+    public List<ExceptionEntry> stale() {
+        List<ExceptionEntry> stale = new ArrayList<>();
+        for (int i = 0; i < entries.size(); i++) {
+            if (covered.get(i) == 0) {
+                stale.add(entries.get(i));
+            }
+        }
+        return stale;
+    }
+
+    /** How many ranked findings are accepted. */
+    public long acceptedCount(List<RankedFinding> ranked) {
+        return ranked.stream().filter(this::accepts).count();
+    }
+
+    /** How many ranked findings have an exception that expired. */
+    public long expiredCount(List<RankedFinding> ranked) {
+        return ranked.stream().filter(r -> {
+            Applied a = applied.get(r.finding());
+            return a != null && a.expired();
+        }).count();
+    }
+}

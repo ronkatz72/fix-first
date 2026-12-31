@@ -3,6 +3,10 @@ package io.github.ronkatz72.fixfirst;
 import io.github.ronkatz72.fixfirst.baseline.Baseline;
 import io.github.ronkatz72.fixfirst.baseline.BaselineLoadException;
 import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
+import io.github.ronkatz72.fixfirst.exceptions.ExceptionEntry;
+import io.github.ronkatz72.fixfirst.exceptions.Exceptions;
+import io.github.ronkatz72.fixfirst.exceptions.ExceptionsFile;
+import io.github.ronkatz72.fixfirst.exceptions.ExceptionsLoadException;
 import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.intel.IntelLoadException;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
@@ -113,6 +117,17 @@ public final class FixFirst {
               --fail-on-raised LEVEL With --baseline: exit with 5 if a disclosed or raised
                                      finding has a priority of LEVEL or above.
 
+            Exceptions:
+              --exceptions FILE      A JSON file of findings the team accepts until a date,
+                                     each with a reason and an approver: {"exceptions":
+                                     [{"cve": "CVE-2021-44228", "package": "group:name",
+                                     "reason": "...", "approvedBy": "...", "expires":
+                                     "2027-03-31"}]}. An accepted finding stays in the
+                                     report and does not count for --fail-on, --fail-on-new
+                                     or --fail-on-raised. An exception applies through
+                                     the day it expires. Needs --run-date, because
+                                     fix-first does not read the clock.
+
             Where the report came from (optional; fix-first does not read the clock,
             so these come from you and the same input gives the same report):
               --run-date VALUE       When the scan ran: a date such as 2026-12-26 or a UTC
@@ -146,7 +161,8 @@ public final class FixFirst {
 
     private static final List<String> VALUE_OPTIONS =
             List.of("--kev", "--epss", "--epss-threshold", "--format", "--output", "--fail-on",
-                    "--baseline", "--fail-on-new", "--fail-on-raised", "--run-date", "--run-id", "--commit-sha");
+                    "--baseline", "--fail-on-new", "--fail-on-raised", "--run-date", "--run-id", "--commit-sha",
+                    "--exceptions");
 
     private FixFirst() {
     }
@@ -284,6 +300,11 @@ public final class FixFirst {
                 usageError = e.getMessage();
             }
         }
+        if (usageError == null && values.containsKey("--exceptions") && (run == null || run.date() == null)) {
+            // Without the day, the same file would give a different report tomorrow, or an
+            // exception that ended would go on being accepted.
+            usageError = "--exceptions needs --run-date, because fix-first does not read the clock";
+        }
         if (usageError == null && files.isEmpty()) {
             usageError = "no input files";
         }
@@ -298,6 +319,7 @@ public final class FixFirst {
         ReportContext.Kev kevUsed = null;
         ReportContext.Epss epssUsed = null;
         Baseline baseline = null;
+        ExceptionsFile exceptionsFile = null;
         try {
             if (values.containsKey("--kev")) {
                 kev = KevCatalog.load(Path.of(values.get("--kev")));
@@ -312,7 +334,12 @@ public final class FixFirst {
                 // comparison would look like a comparison that found nothing.
                 baseline = Baseline.load(Path.of(values.get("--baseline")));
             }
-        } catch (IntelLoadException | BaselineLoadException e) {
+            if (values.containsKey("--exceptions")) {
+                // Like a baseline: going on without the file would turn every accepted finding
+                // into a failure, or, worse, a damaged entry into a finding nobody looks at.
+                exceptionsFile = ExceptionsFile.load(Path.of(values.get("--exceptions")));
+            }
+        } catch (IntelLoadException | BaselineLoadException | ExceptionsLoadException e) {
             error(err, e.getMessage());
             return EXIT_INPUT_ERROR;
         } catch (InvalidPathException e) {
@@ -378,6 +405,12 @@ public final class FixFirst {
         }
 
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
+        Exceptions exceptions = Exceptions.NONE;
+        if (exceptionsFile != null) {
+            exceptions = Exceptions.apply(exceptionsFile, ranked,
+                    Fingerprint.v2(ranked.stream().map(RankedFinding::finding).toList()), run.day());
+            exceptionNotes(exceptions, ranked, err);
+        }
         ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run, coverage,
                 new Inputs(sarifInputs, kev.sha256(), epss.sha256()));
         if (!values.containsKey("--output")) {
@@ -387,7 +420,7 @@ public final class FixFirst {
                 error(err, "cannot write the report: " + e.getMessage());
                 return EXIT_OUTPUT_ERROR;
             }
-            return failures(ranked, failOn, baseline, failOnNew, failOnRaised, err);
+            return failures(ranked, failOn, baseline, failOnNew, failOnRaised, exceptions, err);
         }
         Path target;
         try {
@@ -433,19 +466,52 @@ public final class FixFirst {
         }
         // On standard error, like the warnings: standard output stays the report's alone.
         kept.ifPresent(k -> err.println("note: kept the previous report as " + TextReport.clean(k.toString())));
-        return failures(ranked, failOn, baseline, failOnNew, failOnRaised, err);
+        return failures(ranked, failOn, baseline, failOnNew, failOnRaised, exceptions, err);
+    }
+
+    /**
+     * What the exceptions did, on standard error like the other notes: findings whose exception
+     * ended are active again, and an entry that matches nothing is likely a finding that was
+     * fixed, or an entry with a typo.
+     */
+    private static void exceptionNotes(Exceptions exceptions, List<RankedFinding> ranked, PrintStream err) {
+        long accepted = exceptions.acceptedCount(ranked);
+        if (accepted > 0) {
+            // The report does not mark them yet, so say here why a finding that is listed does
+            // not count for the failure options.
+            err.println("note: " + accepted + (accepted == 1 ? " finding is accepted by an exception and does not"
+                    : " findings are accepted by exceptions and do not") + " count for the failure options");
+        }
+        long expired = exceptions.expiredCount(ranked);
+        if (expired > 0) {
+            warning(err, expired + (expired == 1 ? " finding has an exception that has expired, so it counts again"
+                    : " findings have an exception that has expired, so they count again"));
+        }
+        for (ExceptionEntry stale : exceptions.stale()) {
+            warning(err, "an exception matches no finding: " + TextReport.clean(stale.describe())
+                    + " (expires " + stale.expires() + ")");
+        }
     }
 
     /** The exit code once the report is written, for every failure option that was given. */
     static int failures(List<RankedFinding> ranked, Severity failOn, Baseline baseline, Severity failOnNew,
                         Severity failOnRaised, PrintStream err) {
+        return failures(ranked, failOn, baseline, failOnNew, failOnRaised, Exceptions.NONE, err);
+    }
+
+    /**
+     * The exit code once the report is written. A finding that a valid exception accepts counts
+     * for none of the failure options.
+     */
+    static int failures(List<RankedFinding> ranked, Severity failOn, Baseline baseline, Severity failOnNew,
+                        Severity failOnRaised, Exceptions exceptions, PrintStream err) {
         if (baseline != null) {
             baseline.silentScanners(ranked).forEach((tool, count) -> warning(err, "the baseline has " + count
                     + (count == 1 ? " finding" : " findings") + " from " + tool + " and this run has none; if "
                     + "that scanner did not run, or its report was empty or unreadable, they count as fixed"));
         }
-        int all = failOn(ranked, failOn, err);
-        int changed = failOnChanges(ranked, baseline, failOnNew, failOnRaised, err);
+        int all = failOn(ranked, failOn, exceptions, err);
+        int changed = failOnChanges(ranked, baseline, failOnNew, failOnRaised, exceptions, err);
         return all == EXIT_OK && changed == EXIT_OK ? EXIT_OK : EXIT_FAIL_ON;
     }
 
@@ -456,6 +522,11 @@ public final class FixFirst {
      */
     static int failOnChanges(List<RankedFinding> ranked, Baseline baseline, Severity onNew, Severity onRaised,
                              PrintStream err) {
+        return failOnChanges(ranked, baseline, onNew, onRaised, Exceptions.NONE, err);
+    }
+
+    static int failOnChanges(List<RankedFinding> ranked, Baseline baseline, Severity onNew, Severity onRaised,
+                             Exceptions exceptions, PrintStream err) {
         if (baseline == null || (onNew == null && onRaised == null)) {
             return EXIT_OK;
         }
@@ -463,7 +534,7 @@ public final class FixFirst {
         long added = 0;
         long urgent = 0;
         for (RankedFinding r : ranked) {
-            if (r.finding().suppressed()) {
+            if (r.finding().suppressed() || exceptions.accepts(r)) {
                 continue;
             }
             Baseline.State state = baseline.stateOf(r, v2.get(r.finding()));
@@ -505,12 +576,17 @@ public final class FixFirst {
      * --fail-on and standard output stays the report's alone.
      */
     static int failOn(List<RankedFinding> ranked, Severity level, PrintStream err) {
+        return failOn(ranked, level, Exceptions.NONE, err);
+    }
+
+    static int failOn(List<RankedFinding> ranked, Severity level, Exceptions exceptions, PrintStream err) {
         if (level == null) {
             return EXIT_OK;
         }
         // Severity is declared from CRITICAL down, so "at or above" is "ordinal at most".
         long count = ranked.stream()
                 .filter(r -> !r.finding().suppressed())
+                .filter(r -> !exceptions.accepts(r))
                 .filter(r -> r.priority().ordinal() <= level.ordinal())
                 .count();
         if (count == 0) {
