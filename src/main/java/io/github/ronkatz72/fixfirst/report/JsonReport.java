@@ -115,6 +115,7 @@ public final class JsonReport implements ReportFormat {
             for (RankedFinding r : suppressed) {
                 ObjectNode node = finding(r, v2);
                 putState(node, baseline, r, v2);
+                putException(node, exceptions, r);
                 list.add(node);
             }
         }

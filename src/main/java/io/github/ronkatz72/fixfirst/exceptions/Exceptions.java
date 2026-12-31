@@ -64,7 +64,11 @@ public final class Exceptions {
             int count = 0;
             for (RankedFinding r : ranked) {
                 Finding f = r.finding();
-                if (!matches(entry, f, fingerprints.get(f))) {
+                // The finding shown is one of several tools' reports of the same issue. An entry
+                // written for another tool's rule is not stale, and adding a scanner must not
+                // end an acceptance, so the merged reports count too.
+                if (!matches(entry, f, fingerprints.get(f))
+                        && r.duplicates().stream().noneMatch(d -> matches(entry, d, null))) {
                     continue;
                 }
                 count++;
@@ -131,6 +135,9 @@ public final class Exceptions {
     public boolean used() {
         return used;
     }
+
+    /** How many entries that match nothing a report lists; the JSON report has all of them. */
+    public static final int MAX_STALE_LISTED = 10;
 
     /** What to do about an entry that matches no finding, for the messages and the reports. */
     public static final String STALE_ADVICE = "Remove it from the exceptions file if the finding is fixed,"

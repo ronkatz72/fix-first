@@ -88,7 +88,7 @@ public final class MarkdownReport implements ReportFormat {
         if (context.includeSuppressed() && !suppressed.isEmpty()) {
             md.append("\n### Suppressed by the scanner (").append(suppressed.size()).append("), not ranked\n\n");
             for (RankedFinding r : suppressed) {
-                finding(md, "- ", r, state(baseline, r, v2), null);
+                finding(md, "- ", r, state(baseline, r, v2), context.exceptions().of(r.finding()));
             }
         }
         return md.toString();
@@ -169,7 +169,18 @@ public final class MarkdownReport implements ReportFormat {
         }
     }
 
-    private static final int MAX_STALE_LISTED = 10;
+    private static final int MAX_STALE_LISTED = Exceptions.MAX_STALE_LISTED;
+
+    /**
+     * Text from the exceptions file in a code span, at most this long: a long value must not
+     * push the findings out of the part of the report that the action shows. The JSON report
+     * has the whole value.
+     */
+    private static final int MAX_EXCEPTION_TEXT = 200;
+
+    private static String exceptionCode(String value) {
+        return code(value.length() > MAX_EXCEPTION_TEXT ? value.substring(0, MAX_EXCEPTION_TEXT - 3) + "..." : value);
+    }
 
     /** The counts of what the exceptions did, then each entry that matches no finding. */
     private static void exceptionLines(StringBuilder md, Exceptions exceptions, List<RankedFinding> active) {
@@ -178,7 +189,7 @@ public final class MarkdownReport implements ReportFormat {
                 .append(exceptions.expiredCount(active)).append(" expired and counted again, ")
                 .append(stale.size()).append(" matching no finding\n");
         for (ExceptionEntry e : stale.subList(0, Math.min(stale.size(), MAX_STALE_LISTED))) {
-            md.append("- Exception matching no finding: ").append(code(e.describe())).append(", expires ")
+            md.append("- Exception matching no finding: ").append(exceptionCode(e.describe())).append(", expires ")
                     .append(code(e.expires().toString())).append(". ").append(Exceptions.STALE_ADVICE).append('\n');
         }
         if (stale.size() > MAX_STALE_LISTED) {
@@ -295,12 +306,12 @@ public final class MarkdownReport implements ReportFormat {
             // The reason, the approver and the ticket are text from the exceptions file: code spans.
             if (exception.accepts()) {
                 md.append(indent).append("- Exception: **accepted** until ").append(code(e.expires().toString()))
-                        .append(" by ").append(code(e.approvedBy())).append(": ").append(code(e.reason()))
-                        .append(e.ticket() == null ? "" : ", ticket " + code(e.ticket())).append('\n');
+                        .append(" by ").append(exceptionCode(e.approvedBy())).append(": ").append(exceptionCode(e.reason()))
+                        .append(e.ticket() == null ? "" : ", ticket " + exceptionCode(e.ticket())).append('\n');
             } else {
                 md.append(indent).append("- Exception: **expired** on ").append(code(e.expires().toString()))
-                        .append(" (approved by ").append(code(e.approvedBy()))
-                        .append("), so this finding counts again\n");
+                        .append(" (approved by ").append(exceptionCode(e.approvedBy()))
+                        .append(f.suppressed() ? ")\n" : "), so this finding counts again\n");
             }
         }
 

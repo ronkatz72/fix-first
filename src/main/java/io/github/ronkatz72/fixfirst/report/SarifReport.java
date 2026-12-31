@@ -3,6 +3,7 @@ package io.github.ronkatz72.fixfirst.report;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
+import io.github.ronkatz72.fixfirst.exceptions.ExceptionEntry;
 import io.github.ronkatz72.fixfirst.exceptions.Exceptions;
 import io.github.ronkatz72.fixfirst.model.Finding;
 import io.github.ronkatz72.fixfirst.model.Severity;
@@ -214,9 +215,14 @@ public final class SarifReport implements ReportFormat {
         result.put("level", level(r.priority()));
         Exceptions.Applied exception = exceptions.of(f);
         String text = message(r);
-        if (exception != null && exception.expired()) {
-            // Not suppressed: the finding counts again, and the alert says why it came back.
-            text += " An exception for it expired on " + exception.entry().expires() + ".";
+        if (exception != null) {
+            // The alert stays open in code scanning: fix-first does not hide a finding, it says
+            // that it is accepted and until when. The values are text from the exceptions file.
+            ExceptionEntry e = exception.entry();
+            text += exception.accepts()
+                    ? " Accepted by " + TextReport.clean(e.approvedBy()) + " until " + e.expires() + ": "
+                            + TextReport.clean(e.reason())
+                    : " An exception for it expired on " + e.expires() + ".";
         }
         result.putObject("message").put("text", text);
         uri(f.location().uri()).ifPresent(uri -> {
@@ -235,15 +241,6 @@ public final class SarifReport implements ReportFormat {
             suppression.put("kind", "external");
             suppression.put("status", "accepted");
             suppression.put("justification", "Suppressed by " + f.tool());
-        }
-        if (exception != null && exception.accepts()) {
-            // Code scanning shows a result with a suppression as closed. That is what an
-            // accepted finding is, and the justification keeps who accepted it and until when.
-            ObjectNode suppression = result.withArray("suppressions").addObject();
-            suppression.put("kind", "external");
-            suppression.put("status", "accepted");
-            suppression.put("justification", "Accepted by " + exception.entry().approvedBy() + " until "
-                    + exception.entry().expires() + ": " + exception.entry().reason());
         }
         ObjectNode properties = JsonReport.finding(r, v2);
         JsonReport.putException(properties, exceptions, r);

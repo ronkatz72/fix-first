@@ -182,7 +182,7 @@ public final class TextReport implements ReportFormat {
         if (includeSuppressed && !suppressed.isEmpty()) {
             out.printf("%nSuppressed by the scanner (%d), not ranked:%n%n", suppressed.size());
             for (RankedFinding r : suppressed) {
-                printFinding(out, "   -", r, state(baseline, r, v2), null);
+                printFinding(out, "   -", r, state(baseline, r, v2), exceptions.of(r.finding()));
             }
         }
     }
@@ -286,8 +286,9 @@ public final class TextReport implements ReportFormat {
      */
     private static void exceptionLines(PrintStream out, Exceptions exceptions, List<RankedFinding> active) {
         List<ExceptionEntry> stale = exceptions.stale();
-        out.printf("Exceptions: %d accepted, %d expired and counted again, %d matching no finding%n",
-                exceptions.acceptedCount(active), exceptions.expiredCount(active), stale.size());
+        out.println(String.format(Locale.ROOT,
+                "Exceptions: %d accepted, %d expired and counted again, %d matching no finding",
+                exceptions.acceptedCount(active), exceptions.expiredCount(active), stale.size()));
         for (ExceptionEntry e : stale.subList(0, Math.min(stale.size(), MAX_STALE_LISTED))) {
             out.printf("Exception matching no finding: %s (expires %s). %s%n", clean(e.describe()), e.expires(),
                     Exceptions.STALE_ADVICE);
@@ -298,7 +299,7 @@ public final class TextReport implements ReportFormat {
         }
     }
 
-    private static final int MAX_STALE_LISTED = 10;
+    private static final int MAX_STALE_LISTED = Exceptions.MAX_STALE_LISTED;
 
     private static void printFinding(PrintStream out, String marker, RankedFinding r, String state,
                                      Exceptions.Applied exception) {
@@ -307,7 +308,10 @@ public final class TextReport implements ReportFormat {
                 ? String.format(Locale.ROOT, "%.1f", f.securitySeverity())
                 : "-";
         // The state comes before the tool and rule: scanner text must not be able to imitate it.
-        out.printf("%s %-8s %4s  %s[%s] %s%n", marker, r.priority(), score, state, clean(f.tool()),
+        // An exception is marked here too, where a scanner's text cannot reach: a line below can
+        // be imitated by a message, this part of the line cannot.
+        String mark = exception == null ? "" : exception.accepts() ? "[accepted] " : "[exception expired] ";
+        out.printf("%s %-8s %4s  %s%s[%s] %s%n", marker, r.priority(), score, state, mark, clean(f.tool()),
                 clean(f.ruleId()));
         out.printf("     %s%n", clean(f.location().toString()));
         if (exception != null) {
@@ -317,8 +321,8 @@ public final class TextReport implements ReportFormat {
             out.printf("     %s%n", exception.accepts()
                     ? "accepted until " + e.expires() + " by " + clean(e.approvedBy()) + ": " + clean(e.reason())
                             + (e.ticket() == null ? "" : " (" + clean(e.ticket()) + ")")
-                    : "exception expired on " + e.expires() + " (approved by " + clean(e.approvedBy())
-                            + "), so this finding counts again");
+                    : "exception expired on " + e.expires() + " (approved by " + clean(e.approvedBy()) + ")"
+                            + (f.suppressed() ? "" : ", so this finding counts again"));
         }
 
         List<String> tags = new ArrayList<>();

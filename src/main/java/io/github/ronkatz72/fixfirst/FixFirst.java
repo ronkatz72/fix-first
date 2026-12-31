@@ -476,11 +476,13 @@ public final class FixFirst {
      * ended are active again, and an entry that matches nothing is likely a finding that was
      * fixed, or an entry with a typo.
      */
-    private static void exceptionNotes(Exceptions exceptions, List<RankedFinding> ranked, PrintStream err) {
+    private static void exceptionNotes(Exceptions exceptions, List<RankedFinding> all, PrintStream err) {
+        // Only findings that are listed and ranked: one the scanner suppressed does not count anyway.
+        List<RankedFinding> ranked = all.stream().filter(r -> !r.finding().suppressed()).toList();
         long accepted = exceptions.acceptedCount(ranked);
         if (accepted > 0) {
-            // The report does not mark them yet, so say here why a finding that is listed does
-            // not count for the failure options.
+            // The report marks them too; this says why a listed finding does not count for the
+            // failure options when the report is not read.
             err.println("note: " + accepted + (accepted == 1 ? " finding is accepted by an exception and does not"
                     : " findings are accepted by exceptions and do not") + " count for the failure options");
         }
