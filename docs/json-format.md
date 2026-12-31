@@ -9,13 +9,15 @@ only added, never renamed or removed.
   "fixFirstVersion": "0.11.0" or null,
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "byTool": {"Trivy": 5, ...}, "suppressed",
-               "owaspTop10": {"A01:2025", ..., "A10:2025", "none"} },
+               "owaspTop10": {"A01:2025", ..., "A10:2025", "none"},
+               "exceptions": {"accepted", "expired", "stale"}   (only with --exceptions) },
   "run":     {"date", "id", "commit"}   (only when --run-date, --run-id or --commit-sha is given)
   "intel":   { "kev": {"version", "cves"} or null,
                "epss": {"scoreDate", "cves", "threshold"} or null },
   "coverage": [ {"tool", "status", "results", "executionSuccessful", "notifications", "artifacts"} ],
   "inputs":  { "sarif": [ {"name", "sha256"} ],
-               "kev": {"sha256"} or null, "epss": {"sha256"} or null },
+               "kev": {"sha256"} or null, "epss": {"sha256"} or null,
+               "exceptions": {"sha256"}   (only with --exceptions) },
   "findings": [ {
       "rank", "priority", "severity", "score", "raised",
       "tool", "ruleId", "message", "location": {"uri", "line"},
@@ -26,8 +28,13 @@ only added, never renamed or removed.
       "epss": {"cve", "score", "percentile"} or null,
       "reasons", "reportedBy",
       "duplicates": [ {"tool", "ruleId", "severity", "score", "message", "location"} ],
-      "baseline": "new", "disclosed", "raised", "lowered" or "unchanged"   (only with --baseline)
+      "baseline": "new", "disclosed", "raised", "lowered" or "unchanged",   (only with --baseline)
+      "exception": {"state": "accepted" or "expired", "reason", "approvedBy", "expires", "ticket"}
+                   or null   (only with --exceptions; also on the findings of "suppressed")
   } ],
+  "exceptions": [ {"fingerprint", "cve", "package", "version", "rule", "path", "reason",
+                   "approvedBy", "expires", "ticket", "matches", "stale"} ],
+                                  (only with --exceptions; a key the entry does not use is null)
   "packages": {"schema": 1, "groups": [ ... ]},   (see "Grouping by package")
   "suppressed": [ ... ]   (only with --include-suppressed)
 }

@@ -6,6 +6,9 @@ build third-party code:
 - Input size and JSON nesting depth are capped, to avoid resource exhaustion.
 - A `--baseline` file decides what counts as new, so take it from a place the change being
   checked cannot write to, such as an artifact of the main branch, not a file in the branch.
+- An `--exceptions` file decides which findings do not count for `--fail-on`, so take it from
+  the base branch for the check that gates a merge: a change can otherwise accept its own
+  findings. See [exceptions](exceptions.md#keeping-the-file-safe).
 - Malformed input fails with a clear error and a non-zero exit code, never a partial report.
   That includes a file that is valid JSON but malformed inside (a run or result that is not
   an object, `results` that is not an array): read as "no findings", it would make a scan

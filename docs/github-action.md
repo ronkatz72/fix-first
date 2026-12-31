@@ -107,7 +107,8 @@ explain it never reach code scanning:
 
 The job log shows why, for example `failing: 2 findings at critical (--fail-on critical)`.
 `--fail-on` counts every finding, including ones that were there before the change being
-built. To fail only on what the change did, compare with a baseline
+built, except findings accepted by an [exception](exceptions.md) (`args: --exceptions
+exceptions.json`, which needs `run-date`). To fail only on what the change did, compare with a baseline
 ([how](baseline.md#comparing-with-a-baseline)) and use:
 
 - `--fail-on-new LEVEL`: a `new` finding at `LEVEL` or above fails the build.

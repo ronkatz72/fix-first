@@ -106,11 +106,12 @@ Options:
 | `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. This happens only once the new report has been written; if it then cannot be moved into place, the previous one is moved back, and standard error says where it is. |
 | `--baseline FILE` | Compare with the JSON report of an earlier run. See [comparing with a baseline](baseline.md#comparing-with-a-baseline). |
 | `--run-date VALUE` | (New in 0.9.0.) Record when the scan ran: a date such as `2026-12-26` or a UTC time such as `2026-12-26T03:00:00Z`. fix-first does not read the clock, so there is no default. See [the `run` part of the JSON report](json-format.md#json). |
+| `--exceptions FILE` | (Not released yet.) A JSON file of exceptions: findings accepted until a date, with a reason and an approver. An accepted finding stays in the report and does not count for `--fail-on`, `--fail-on-new` and `--fail-on-raised`. Needs `--run-date`, because the day decides whether an exception still applies. See [exceptions](exceptions.md). |
 | `--run-id TEXT` | Record an identifier of the run, such as the CI run id: up to 64 letters, digits and `. _ - : /`. |
 | `--commit-sha SHA` | Record the commit that was scanned: 40 or 64 lower case hexadecimal characters. |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
 | `--by-package[=N]` | Add a "By package" section to the text or Markdown report, before the findings, that groups dependency findings by package. With `=N` it lists only the first `N` packages and says how many more there are. The value goes after an equals sign, as `--by-package 10` would read `10` as a file. See [grouping by package](packages.md#grouping-by-package). The JSON report always has all of them. |
-| `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above: `critical`, `high`, `medium`, `low` or `info`. The priority is fix-first's, so a HIGH finding that is in KEV counts as critical. Suppressed findings do not count. The report is written first, and the reason goes to standard error, so the report is the same with or without this option. See [failing a build](github-action.md#failing-a-build). |
+| `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above: `critical`, `high`, `medium`, `low` or `info`. The priority is fix-first's, so a HIGH finding that is in KEV counts as critical. Suppressed findings, and findings accepted by an [exception](exceptions.md), do not count. The report is written first, and the reason goes to standard error, so the report is the same with or without this option. See [failing a build](github-action.md#failing-a-build). |
 | `--fail-on-new LEVEL` | With `--baseline`: exit with 5 if a `new` finding has a priority of `LEVEL` or above. Without `--baseline` it is a usage error, because nothing could be new. See [failing a build](github-action.md#failing-a-build). |
 | `--fail-on-raised LEVEL` | With `--baseline`: exit with 5 if a `disclosed` or `raised` finding has a priority of `LEVEL` or above. |
 | `-h`, `--help` | Show help. |
@@ -162,7 +163,9 @@ fix-first verify report.json trivy.sarif gitleaks.sarif --kev kev.json --epss ep
 ```
 
 The first argument is the report, JSON or SARIF, written by fix-first 0.10.0 or later. The other
-files are the scanner files, and `--kev` and `--epss` the data files. Each file is hashed the way
+files are the scanner files, and `--kev` and `--epss` the data files. A report made with
+`--exceptions` also records the [exceptions file](exceptions.md) (not released yet), which is
+checked with `--exceptions FILE`; the line for it says `Exceptions file`. Each file is hashed the way
 the report's hashes were made: the bytes as they are on disk, a gzip file compressed, no change to
 line endings. The output has one line for each input:
 
