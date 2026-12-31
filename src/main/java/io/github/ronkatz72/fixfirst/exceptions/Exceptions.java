@@ -51,8 +51,9 @@ public final class Exceptions {
 
     /**
      * @param ranked       the ranked findings of the run
-     * @param fingerprints each finding's {@code fixFirst/v2} value, by identity, as
-     *                     {@link io.github.ronkatz72.fixfirst.dedupe.Fingerprint#v2} gives it
+     * @param fingerprints the {@code fixFirst/v2} value of each finding and of the reports merged
+     *                     into it, by identity, as
+     *                     {@link io.github.ronkatz72.fixfirst.dedupe.Fingerprint#v2WithMerged} gives it
      * @param today        the day of the run, from --run-date
      */
     public static Exceptions apply(ExceptionsFile file, List<RankedFinding> ranked,
@@ -68,7 +69,7 @@ public final class Exceptions {
                 // written for another tool's rule is not stale, and adding a scanner must not
                 // end an acceptance, so the merged reports count too.
                 if (!matches(entry, f, fingerprints.get(f))
-                        && r.duplicates().stream().noneMatch(d -> matches(entry, d, null))) {
+                        && r.duplicates().stream().noneMatch(d -> matches(entry, d, fingerprints.get(d)))) {
                     continue;
                 }
                 count++;

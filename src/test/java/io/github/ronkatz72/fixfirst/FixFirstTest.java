@@ -867,6 +867,29 @@ class FixFirstTest {
     }
 
     @Test
+    void anExceptionByFingerprintStillAppliesWhenASecondScannerReportsTheSameIssue(@TempDir Path dir) throws Exception {
+        String result = "{\"version\": \"2.1.0\", \"runs\": [{\"tool\": {\"driver\": {\"name\": \"%s\"}}, \"results\": ["
+                + "{\"ruleId\": \"%s\", \"level\": \"error\", \"message\": {\"text\": \"m\"},"
+                + " \"properties\": {\"tags\": [\"external/cwe/cwe-89\"]}, \"locations\": [{\"physicalLocation\":"
+                + " {\"artifactLocation\": {\"uri\": \"src/A.java\"}, \"region\": {\"startLine\": 5}}}]}]}]}";
+        Path semgrep = Files.writeString(dir.resolve("semgrep.sarif"), result.formatted("Semgrep", "semgrep.sqli"));
+        Path codeql = Files.writeString(dir.resolve("codeql.sarif"), result.formatted("CodeQL", "java/sql-injection"));
+        Path report = dir.resolve("report.json");
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--output", report.toString(), semgrep.toString()));
+        String fingerprint = new ObjectMapper().readTree(report.toFile()).get("findings").get(0)
+                .get("fingerprints").get("fixFirst/v2").asText();
+        String exceptions = exceptionsFile(dir, "{\"exceptions\": [{\"fingerprint\": \"" + fingerprint
+                + "\", \"reason\": \"r\", \"approvedBy\": \"a\", \"expires\": \"2027-12-31\"}]}");
+
+        assertEquals(FixFirst.EXIT_OK, run("--format", "json", "--output", report.toString(), "--run-date", "2027-01-15",
+                "--fail-on", "high", "--exceptions", exceptions, semgrep.toString(), codeql.toString()));
+        JsonNode root = new ObjectMapper().readTree(report.toFile());
+        assertEquals("CodeQL", root.get("findings").get(0).get("tool").asText(), "the other tool's report is shown");
+        assertEquals(1, root.get("summary").get("exceptions").get("accepted").asInt());
+        assertEquals(0, root.get("summary").get("exceptions").get("stale").asInt());
+    }
+
+    @Test
     void exceptionsGivenTwiceAreAUsageError(@TempDir Path dir) throws Exception {
         String file = exceptionsFile(dir, CRITICAL_PAIR);
         assertEquals(FixFirst.EXIT_USAGE, run("--run-date", "2027-03-31", "--exceptions", file,

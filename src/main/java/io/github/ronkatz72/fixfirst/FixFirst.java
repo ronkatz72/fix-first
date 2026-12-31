@@ -407,8 +407,7 @@ public final class FixFirst {
         List<RankedFinding> ranked = Duplicates.merge(new Prioritizer(kev, epss, threshold).rank(findings));
         Exceptions exceptions = Exceptions.NONE;
         if (exceptionsFile != null) {
-            exceptions = Exceptions.apply(exceptionsFile, ranked,
-                    Fingerprint.v2(ranked.stream().map(RankedFinding::finding).toList()), run.day());
+            exceptions = Exceptions.apply(exceptionsFile, ranked, Fingerprint.v2WithMerged(ranked), run.day());
             exceptionNotes(exceptions, ranked, err);
         }
         ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run, coverage,
