@@ -4,7 +4,7 @@ KEV and EPSS change faster than your code. A repository that nobody pushes to ke
 ranking of its last scan, even if a CVE in it was added to CISA KEV yesterday. This page shows
 one workflow that fixes that: scan once a week, and on the other days rank the stored scanner
 output again, with today's KEV and EPSS data and without running a scanner. The workflow
-needs fix-first 0.10.0 or later; the `changed` output needs the release that follows it.
+needs fix-first 0.10.0 or later; the `changed` output needs 0.11.0 or later.
 
 A re-rank reads the same findings as the scan, so it can only mark a finding `raised`,
 `lowered` or `unchanged` (see [comparing with a baseline](baseline.md)). A `new` or `disclosed`
@@ -181,7 +181,7 @@ jobs:
         # but the report is still wanted: it is saved below, and the alert comes after it.
         # --fail-on-raised is also the level for a new advisory in a package that was there.
         continue-on-error: true
-        uses: ronkatz72/fix-first@<commit SHA> # v0.10.0
+        uses: ronkatz72/fix-first@<commit SHA> # v0.11.0
         with:
           sarif: scan/*.sarif
           format: json

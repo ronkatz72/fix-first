@@ -135,7 +135,7 @@ jobs:
         # but the report is still wanted: it is saved below, and the alert comes after it.
         # --fail-on-raised is also the level for a new advisory in a package that was there.
         continue-on-error: true
-        uses: ronkatz72/fix-first@<commit SHA> # v0.10.0
+        uses: ronkatz72/fix-first@<commit SHA> # v0.11.0
         with:
           sarif: scan/*.sarif
           format: json

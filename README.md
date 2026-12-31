@@ -75,7 +75,7 @@ permissions:
 steps:
   # ... your scanners, writing semgrep.sarif, trivy.sarif, gitleaks.sarif ...
 
-  - uses: ronkatz72/fix-first@v0.10.0
+  - uses: ronkatz72/fix-first@v0.11.0
     with:
       sarif: |
         semgrep.sarif
