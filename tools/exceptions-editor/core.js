@@ -2,7 +2,7 @@
  * The logic of the exceptions editor (#97), without the page: reading the exceptions file as
  * strictly as `fix-first --exceptions` does, checking an entry, writing the file, and reading a
  * fix-first JSON report. It does nothing with the page, the network or the clock, so it can be
- * tested with `node --test "tools/exceptions-editor/*.test.js"`.
+ * tested with `node --test tools/exceptions-editor/core.test.js`.
  *
  * The rules are those of ExceptionsFile.java. When one changes there, it changes here.
  */

@@ -144,7 +144,7 @@ Everything that comes from a file is shown as text, never as HTML, and an entry 
 direction-changing characters is marked. The page does not tell you which exceptions match no
 finding; `fix-first` prints that as a warning when it runs.
 
-The page is checked by `node --test "tools/exceptions-editor/*.test.js"`, which also fails if the
+The page is checked by `node --test tools/exceptions-editor/core.test.js`, which also fails if the
 page starts to build HTML from text or to use the network.
 
 ## Keeping the file safe

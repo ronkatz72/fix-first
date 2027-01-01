@@ -38,7 +38,7 @@ jobs:
       # The exceptions editor (tools/exceptions-editor) is plain JavaScript with no build step;
       # its tests use the Node.js that the runner already has.
       - name: Test the exceptions editor
-        run: node --test "tools/exceptions-editor/*.test.js"
+        run: node --test tools/exceptions-editor/core.test.js
 
       # A second build of the same commit must give a byte-identical jar, so anyone can
       # rebuild a release from its tag and compare the SHA-256 with SHA256SUMS.
@@ -470,6 +470,9 @@ jobs:
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
+      - name: Test the exceptions editor
+        run: node --test tools/exceptions-editor/core.test.js
+
       - name: Prepare fixture data
         run: |
           mkdir -p "$RUNNER_TEMP/fix-first-data"
@@ -567,6 +570,9 @@ jobs:
 
       - name: Build and test
         run: .\mvnw.cmd --batch-mode --no-transfer-progress verify
+
+      - name: Test the exceptions editor
+        run: node --test tools/exceptions-editor/core.test.js
 
       - name: Test the PowerShell wrapper offline
         env:

@@ -1,5 +1,5 @@
 'use strict';
-// Run with: node --test "tools/exceptions-editor/*.test.js"
+// Run with: node --test tools/exceptions-editor/core.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
