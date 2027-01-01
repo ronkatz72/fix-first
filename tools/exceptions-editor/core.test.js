@@ -161,6 +161,18 @@ test('an exception applies through the day it expires and not the day after', ()
   assert.throws(() => core.stateOf(entry, ''), core.ReadError);
 });
 
+test('the number of days for "expires soon" can be chosen, and a value that makes no sense is refused', () => {
+  const entry = {...ENTRY, expires: '2027-03-31'};
+  assert.equal(core.stateOf(entry, '2027-03-01', 30), 'soon');
+  assert.equal(core.stateOf(entry, '2027-03-01', 29), 'valid');
+  assert.equal(core.stateOf(entry, '2027-03-31', 0), 'soon');
+  assert.equal(core.stateOf(entry, '2027-04-01', 365), 'expired', 'a long warning never hides an expired entry');
+  assert.equal(core.stateOf(entry, '2027-03-01'), 'valid', 'the default is 14 days');
+  for (const bad of [-1, 1.5, 3651, NaN, '14']) {
+    assert.throws(() => core.stateOf(entry, '2027-03-01', bad), /whole number from 0 to 3650/, String(bad));
+  }
+});
+
 test('an entry is described in the words fix-first uses in its warnings', () => {
   assert.equal(core.describe(core.checkEntry(ENTRY)), 'cve CVE-2021-44228, package org.example:lib');
   assert.equal(core.describe(core.checkEntry({rule: 'r', path: 'a', reason: 'r', approvedBy: 'a', expires: '2027-03-31'})),

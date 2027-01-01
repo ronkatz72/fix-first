@@ -15,9 +15,9 @@
     {key: 'fingerprint', label: 'Fingerprint', hint: 'The fixFirst/v2 value of one finding in a report.'},
     {key: 'rule', label: 'Rule', hint: "The scanner's rule. Needs a path."},
     {key: 'path', label: 'Path', hint: 'The file, with forward slashes. Needs a rule.'},
-    {key: 'reason', label: 'Reason', hint: 'Why the finding is accepted.', area: true},
-    {key: 'approvedBy', label: 'Approved by', hint: 'A name. The review of the change is what stands behind it.'},
-    {key: 'expires', label: 'Expires', hint: 'The last day it applies.', date: true},
+    {key: 'reason', label: 'Reason', hint: 'Why the finding is accepted.', area: true, required: true},
+    {key: 'approvedBy', label: 'Approved by', hint: 'A name. The review of the change is what stands behind it.', required: true},
+    {key: 'expires', label: 'Expires', hint: 'The last day it applies.', date: true, required: true},
     {key: 'ticket', label: 'Ticket', hint: 'Optional.'},
   ];
 
@@ -65,6 +65,13 @@
     return $('today').value;
   }
 
+  /** The number of days for "expires soon"; a value that is not a whole number gives 14. */
+  function soonDays() {
+    const text = $('soon-days').value.trim();
+    const days = /^[0-9]{1,4}$/.test(text) ? Number(text) : core.SOON_DAYS;
+    return days <= 3650 ? days : core.SOON_DAYS;
+  }
+
   function markDirty() {
     state.dirty = true;
     state.opened = true;
@@ -76,7 +83,7 @@
   function stateBadge(entry) {
     let day;
     try {
-      day = core.stateOf(entry, today());
+      day = core.stateOf(entry, today(), soonDays());
     } catch (e) {
       return el('span', {className: 'badge'}, 'no date');
     }
@@ -89,7 +96,7 @@
     let known = true;
     for (const entry of state.entries) {
       try {
-        counts[core.stateOf(entry, today())]++;
+        counts[core.stateOf(entry, today(), soonDays())]++;
       } catch (e) {
         known = false;
       }
@@ -97,7 +104,7 @@
     $('summary').textContent = state.entries.length === 0 ? 'No exceptions.'
       : !known ? state.entries.length + ' exceptions. Choose a date to see which are valid.'
         : state.entries.length + (state.entries.length === 1 ? ' exception: ' : ' exceptions: ')
-          + counts.valid + ' valid, ' + counts.soon + ' ending within ' + core.SOON_DAYS + ' days, '
+          + counts.valid + ' valid, ' + counts.soon + ' ending within ' + soonDays() + ' days, '
           + counts.expired + ' expired.';
   }
 
@@ -120,7 +127,7 @@
               'invisible characters') : null),
         el('td', {className: 'wrap'}, entry.reason),
         el('td', {className: 'wrap'}, entry.approvedBy),
-        el('td', null, entry.expires),
+        el('td', {className: 'nowrap'}, entry.expires),
         el('td', {className: 'wrap'}, entry.ticket === null ? '' : entry.ticket),
         el('td', null,
           el('button', {type: 'button', onclick: () => openEditor(index)}, 'Edit'), ' ',
@@ -152,13 +159,16 @@
     grid.replaceChildren();
     for (const field of FIELDS) {
       const id = 'field-' + field.key;
+      const attributes = {id, 'aria-required': field.required ? 'true' : null};
       const input = field.area
-        ? el('textarea', {id, rows: 3})
-        : el('input', {id, type: field.date ? 'date' : 'text', autocomplete: 'off', spellcheck: 'false'});
+        ? el('textarea', {...attributes, rows: 3})
+        : el('input', {...attributes, type: field.date ? 'date' : 'text', autocomplete: 'off', spellcheck: 'false'});
       input.value = values[field.key] === null || values[field.key] === undefined ? '' : values[field.key];
       state.fieldInputs[field.key] = input;
       grid.appendChild(el('div', {className: field.area ? 'full' : null},
-        el('label', {for: id}, field.label), input, el('span', {className: 'hint'}, field.hint)));
+        el('label', {for: id}, field.label,
+          field.required ? el('span', {className: 'required'}, ' required') : null),
+        input, el('span', {className: 'hint'}, field.hint)));
     }
     const box = $('suggestions');
     box.replaceChildren();
@@ -419,6 +429,7 @@
   function start() {
     $('today').value = new Date().toISOString().slice(0, 10);
     $('today').addEventListener('change', render);
+    $('soon-days').addEventListener('input', render);
     $('open-file').addEventListener('click', onOpenFile);
     $('new-file').addEventListener('click', onNewFile);
     $('save').addEventListener('click', onSave);

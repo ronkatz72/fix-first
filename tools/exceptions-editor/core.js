@@ -398,9 +398,14 @@
 
   /**
    * The state of an entry on a day, as fix-first judges it with --run-date: an exception applies
-   * through the day it expires. "soon" is an entry that still applies and ends within SOON_DAYS.
+   * through the day it expires. "soon" is an entry that still applies and ends within soonDays (14 unless the page says
+   * otherwise); fix-first itself has no such state, it is only a reminder in this page.
    */
-  function stateOf(entry, today) {
+  function stateOf(entry, today, soonDays) {
+    const soon = soonDays === undefined ? SOON_DAYS : soonDays;
+    if (!Number.isInteger(soon) || soon < 0 || soon > 3650) {
+      throw new ReadError('the number of days for "expires soon" must be a whole number from 0 to 3650');
+    }
     if (!isRealDate(today)) {
       throw new ReadError('the run date must be a date such as 2027-03-31');
     }
@@ -408,7 +413,7 @@
     if (left < 0) {
       return 'expired';
     }
-    return left <= SOON_DAYS ? 'soon' : 'valid';
+    return left <= soon ? 'soon' : 'valid';
   }
 
   /** How an entry finds its findings, in the words fix-first uses in its warnings. */

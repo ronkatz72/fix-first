@@ -47,3 +47,6 @@ td.wrap { overflow-wrap: anywhere; }
 .suggestion { display: block; margin: .25rem 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .75rem 1rem; margin: .5rem 0; }
 .empty { color: var(--muted); }
+td.nowrap { white-space: nowrap; }
+input.narrow { width: 5rem; }
+.required { color: var(--bad); font-weight: 400; font-size: .8rem; }

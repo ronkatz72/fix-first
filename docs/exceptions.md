@@ -128,10 +128,12 @@ exceptions file. Open it from your disk in a browser; there is nothing to instal
 server, and the page makes no network requests.
 
 - Open an exceptions file. Each exception is shown with its state on the day you choose (the
-  default is today): valid, expires soon (14 days or fewer left), or expired. A file that
+  default is today): valid, expires soon (by default 14 days or fewer left; the number is a field on the page), or expired.
+  Only the page has "expires soon"; fix-first knows valid and expired. A file that
   fix-first would refuse is not opened; the page says why, entry by entry, so that saving can
   never drop an entry it could not read.
-- Edit or remove an exception, or add one by hand. The form checks the same rules as
+- Edit or remove an exception, or add one by hand. The reason, the approver and the date are marked
+  as required, and so is one way to find the finding. The form checks the same rules as
   `--exceptions`: a CVE needs a package, a rule needs a path, the date must be a real day, and
   every text is a string.
 - Open a JSON report of fix-first to add an exception from one of its findings. The selectors are
