@@ -162,6 +162,7 @@ will use most:
 | `--baseline FILE` | Compare with the JSON report of an earlier run, to see what is new or more urgent. See [comparing with a baseline](docs/baseline.md). |
 | `--fail-on LEVEL` | Exit with 5 if any finding has a priority of `LEVEL` or above. See [failing a build](docs/github-action.md#failing-a-build). |
 | `--exceptions FILE` | Accept findings until a date, with a reason and an approver. They stay in the report and no longer count for `--fail-on`. Needs `--run-date`. See [exceptions](docs/exceptions.md). |
+| `--exceptions-soon DAYS` | Say how many exceptions end within `DAYS` days (default 14). See [exceptions](docs/exceptions.md#the-day-it-expires). |
 | `--epss-threshold N` | EPSS score from 0 to 1 at which priority is raised. Default 0.1. |
 
 All options, the environment variables, setup on Windows and running the jar without the

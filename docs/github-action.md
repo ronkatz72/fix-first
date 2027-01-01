@@ -105,7 +105,10 @@ explain it never reach code scanning:
     category: fix-first
 ```
 
-The job log shows why, for example `failing: 2 findings at critical (--fail-on critical)`.
+The job log shows why, for example `failing: 2 findings at critical (--fail-on critical)`. Under
+that line it names the findings that fail the build, up to ten, with the number they have in the
+report (`  2. CRITICAL CVE-2022-42889, pom.xml:1`), so that a finding that an exception accepts is not
+among them and the one that still fails can be found.
 `--fail-on` counts every finding, including ones that were there before the change being
 built, except findings accepted by an [exception](exceptions.md) (`args: --exceptions
 exceptions.json`, which needs `run-date`). To fail only on what the change did, compare with a baseline

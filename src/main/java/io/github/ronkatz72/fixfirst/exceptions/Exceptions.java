@@ -175,6 +175,15 @@ public final class Exceptions {
         return stale;
     }
 
+    /**
+     * The entries that still apply on {@code today} and end within {@code days} days of it, in the
+     * order of the file. An entry ends soon even when it matches nothing: the date is what matters.
+     */
+    public List<ExceptionEntry> endingSoon(LocalDate today, int days) {
+        LocalDate last = today.plusDays(days);
+        return entries.stream().filter(e -> e.validOn(today) && !e.expires().isAfter(last)).toList();
+    }
+
     /** How many ranked findings are accepted. */
     public long acceptedCount(List<RankedFinding> ranked) {
         return ranked.stream().filter(this::accepts).count();
