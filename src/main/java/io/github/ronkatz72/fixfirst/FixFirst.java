@@ -11,6 +11,7 @@ import io.github.ronkatz72.fixfirst.intel.EpssScores;
 import io.github.ronkatz72.fixfirst.intel.IntelLoadException;
 import io.github.ronkatz72.fixfirst.intel.KevCatalog;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.RunCoverage;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.dedupe.Duplicates;
@@ -40,6 +41,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -49,6 +51,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * Command line entry point.
@@ -118,6 +121,9 @@ public final class FixFirst {
                                      finding has a priority of LEVEL or above.
 
             Exceptions:
+              --exceptions-soon DAYS Count an exception as ending soon when it expires within
+                                     DAYS days of --run-date (0 to 3650, default 14). The
+                                     run says how many there are; the report does not change.
               --exceptions FILE      A JSON file of findings the team accepts until a date,
                                      each with a reason and an approver: {"exceptions":
                                      [{"cve": "CVE-2021-44228", "package": "group:name",
@@ -162,7 +168,10 @@ public final class FixFirst {
     private static final List<String> VALUE_OPTIONS =
             List.of("--kev", "--epss", "--epss-threshold", "--format", "--output", "--fail-on",
                     "--baseline", "--fail-on-new", "--fail-on-raised", "--run-date", "--run-id", "--commit-sha",
-                    "--exceptions");
+                    "--exceptions", "--exceptions-soon");
+
+    /** How many days before its end date an exception is counted as ending soon, unless --exceptions-soon says otherwise. */
+    static final int DEFAULT_SOON_DAYS = 14;
 
     private FixFirst() {
     }
@@ -305,6 +314,17 @@ public final class FixFirst {
             // exception that ended would go on being accepted.
             usageError = "--exceptions needs --run-date, because fix-first does not read the clock";
         }
+        int soonDays = DEFAULT_SOON_DAYS;
+        if (usageError == null && values.containsKey("--exceptions-soon")) {
+            String text = values.get("--exceptions-soon");
+            if (!values.containsKey("--exceptions")) {
+                usageError = "--exceptions-soon needs --exceptions";
+            } else if (!text.matches("[0-9]{1,4}") || Integer.parseInt(text) > 3650) {
+                usageError = "--exceptions-soon must be a whole number of days from 0 to 3650, was: " + text;
+            } else {
+                soonDays = Integer.parseInt(text);
+            }
+        }
         if (usageError == null && files.isEmpty()) {
             usageError = "no input files";
         }
@@ -408,7 +428,7 @@ public final class FixFirst {
         Exceptions exceptions = Exceptions.NONE;
         if (exceptionsFile != null) {
             exceptions = Exceptions.apply(exceptionsFile, ranked, Fingerprint.v2WithMerged(ranked), run.day());
-            exceptionNotes(exceptions, ranked, err);
+            exceptionNotes(exceptions, ranked, run.day(), soonDays, err);
         }
         ReportContext context = new ReportContext(includeSuppressed, kevUsed, epssUsed, baseline, byPackage, run, coverage,
                 new Inputs(sarifInputs, kev.sha256(), epss.sha256(),
@@ -475,7 +495,8 @@ public final class FixFirst {
      * ended are active again, and an entry that matches nothing is likely a finding that was
      * fixed, or an entry with a typo.
      */
-    private static void exceptionNotes(Exceptions exceptions, List<RankedFinding> all, PrintStream err) {
+    private static void exceptionNotes(Exceptions exceptions, List<RankedFinding> all, LocalDate today, int soonDays,
+                                       PrintStream err) {
         // Only findings that are listed and ranked: one the scanner suppressed does not count anyway.
         List<RankedFinding> ranked = all.stream().filter(r -> !r.finding().suppressed()).toList();
         long accepted = exceptions.acceptedCount(ranked);
@@ -484,6 +505,12 @@ public final class FixFirst {
             // failure options when the report is not read.
             err.println("note: " + accepted + (accepted == 1 ? " finding is accepted by an exception and does not"
                     : " findings are accepted by exceptions and do not") + " count for the failure options");
+        }
+        List<ExceptionEntry> soon = exceptions.endingSoon(today, soonDays);
+        if (!soon.isEmpty()) {
+            err.println("note: " + soon.size() + (soon.size() == 1 ? " exception expires" : " exceptions expire")
+                    + " within " + soonDays + (soonDays == 1 ? " day" : " days") + ", "
+                    + (soon.size() == 1 ? "on " : "the first on ") + soon.get(0).expires());
         }
         long expired = exceptions.expiredCount(ranked);
         if (expired > 0) {
@@ -534,30 +561,59 @@ public final class FixFirst {
             return EXIT_OK;
         }
         Map<Finding, String> v2 = Fingerprint.v2(ranked.stream().map(RankedFinding::finding).toList());
-        long added = 0;
-        long urgent = 0;
-        for (RankedFinding r : ranked) {
-            if (r.finding().suppressed() || exceptions.accepts(r)) {
-                continue;
-            }
+        List<String> addedLines = failingLines(ranked, r -> !exceptions.accepts(r)
+                && baseline.stateOf(r, v2.get(r.finding())) == Baseline.State.NEW && atOrAbove(r, onNew));
+        List<String> urgentLines = failingLines(ranked, r -> {
             Baseline.State state = baseline.stateOf(r, v2.get(r.finding()));
-            if (state == Baseline.State.NEW && atOrAbove(r, onNew)) {
-                added++;
-            } else if ((state == Baseline.State.DISCLOSED || state == Baseline.State.RAISED)
-                    && atOrAbove(r, onRaised)) {
-                urgent++;
-            }
-        }
+            return !exceptions.accepts(r) && (state == Baseline.State.DISCLOSED || state == Baseline.State.RAISED)
+                    && atOrAbove(r, onRaised);
+        });
+        long added = addedLines.size();
+        long urgent = urgentLines.size();
         if (added > 0) {
             err.println("failing: " + added + (added == 1 ? " new finding" : " new findings") + " at "
                     + levelName(onNew) + " (--fail-on-new " + name(onNew) + ")");
+            listFailing(err, addedLines);
         }
         if (urgent > 0) {
             err.println("failing: " + urgent + (urgent == 1 ? " disclosed or raised finding"
                     : " disclosed or raised findings") + " at " + levelName(onRaised)
                     + " (--fail-on-raised " + name(onRaised) + ")");
+            listFailing(err, urgentLines);
         }
         return added + urgent > 0 ? EXIT_FAIL_ON : EXIT_OK;
+    }
+
+    /** How many failing findings are named on standard error; the report has all of them. */
+    private static final int MAX_FAILING_LISTED = 10;
+
+    /**
+     * One line for each finding that a failure option counts, numbered as the report numbers it
+     * (suppressed findings have no number), so that the finding can be found in the report.
+     */
+    private static List<String> failingLines(List<RankedFinding> ranked, Predicate<RankedFinding> failing) {
+        List<String> lines = new ArrayList<>();
+        int rank = 0;
+        for (RankedFinding r : ranked) {
+            if (r.finding().suppressed()) {
+                continue;
+            }
+            rank++;
+            if (failing.test(r)) {
+                Location where = r.finding().location();
+                lines.add("  " + rank + ". " + r.priority() + " " + TextReport.clean(r.finding().ruleId())
+                        + (where.uri().isEmpty() ? "" : ", " + TextReport.clean(where.uri())
+                        + (where.startLine() > 0 ? ":" + where.startLine() : "")));
+            }
+        }
+        return lines;
+    }
+
+    private static void listFailing(PrintStream err, List<String> lines) {
+        lines.stream().limit(MAX_FAILING_LISTED).forEach(err::println);
+        if (lines.size() > MAX_FAILING_LISTED) {
+            err.println("  and " + (lines.size() - MAX_FAILING_LISTED) + " more, in the report");
+        }
     }
 
     private static boolean atOrAbove(RankedFinding r, Severity level) {
@@ -587,11 +643,9 @@ public final class FixFirst {
             return EXIT_OK;
         }
         // Severity is declared from CRITICAL down, so "at or above" is "ordinal at most".
-        long count = ranked.stream()
-                .filter(r -> !r.finding().suppressed())
-                .filter(r -> !exceptions.accepts(r))
-                .filter(r -> r.priority().ordinal() <= level.ordinal())
-                .count();
+        List<String> failing = failingLines(ranked,
+                r -> !exceptions.accepts(r) && r.priority().ordinal() <= level.ordinal());
+        long count = failing.size();
         if (count == 0) {
             return EXIT_OK;
         }
@@ -599,6 +653,7 @@ public final class FixFirst {
         err.println("failing: " + count + (count == 1 ? " finding" : " findings")
                 + " at " + name + (level == Severity.CRITICAL ? "" : " or above")
                 + " (--fail-on " + name + ")");
+        listFailing(err, failing);
         return EXIT_FAIL_ON;
     }
 
