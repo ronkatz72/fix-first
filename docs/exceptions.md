@@ -85,6 +85,13 @@ An exception applies through the day in `expires` and no longer on the day after
 When more than one entry matches a finding, one that applies is used before one that has
 expired, and of two that apply, the one that expires last.
 
+The run also says how many exceptions end soon, on standard error:
+`note: 2 exceptions expire within 14 days, the first on 2027-01-10`. It counts every entry that
+still applies and ends within 14 days of `--run-date`, whether or not it matches a finding. Choose
+another number of days with `--exceptions-soon DAYS` (0 to 3650). Only this note uses it: the
+report does not change, and an exception that has not ended counts as accepted however close the
+date is.
+
 ## What accepting does
 
 - The failure options leave the finding out. Its priority and its place in the ranking do not

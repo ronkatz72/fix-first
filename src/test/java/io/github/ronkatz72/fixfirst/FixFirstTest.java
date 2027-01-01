@@ -761,6 +761,104 @@ class FixFirstTest {
     }
 
     @Test
+    void theFailureNamesTheFindingsThatStopTheBuildAndNotTheAcceptedOnes(@TempDir Path dir) throws Exception {
+        String onlyLog4j = """
+                {"exceptions": [{"cve": "CVE-2021-44228", "package": "org.apache.logging.log4j:log4j-core",
+                  "reason": "Not reachable.", "approvedBy": "A. Name", "expires": "2027-03-31"}]}
+                """;
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "critical", "--run-date", "2027-01-01",
+                "--exceptions", exceptionsFile(dir, onlyLog4j), fixture("trivy.sarif")));
+        String messages = err.toString(StandardCharsets.UTF_8);
+        assertTrue(messages.contains("failing: 1 finding at critical (--fail-on critical)"), messages);
+        assertTrue(messages.contains("  2. CRITICAL CVE-2022-42889, pom.xml:1"),
+                "numbered as in the report, where the accepted finding is number 1: " + messages);
+        assertFalse(messages.contains("CRITICAL CVE-2021-44228"), "the accepted finding is not named: " + messages);
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("  2. CRITICAL  9.8  [Trivy] CVE-2022-42889"),
+                "the same number in the report");
+    }
+
+    @Test
+    void theFailureNamesAtMostTenFindingsAndSaysHowManyMoreThereAre(@TempDir Path dir) throws Exception {
+        String[] cves = new String[13];
+        for (int i = 0; i < cves.length; i++) {
+            cves[i] = "CVE-2030-" + String.format("%04d", i + 1);
+        }
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "high", scanOfLibrary(dir, "many.sarif", cves)));
+        String messages = err.toString(StandardCharsets.UTF_8);
+        assertTrue(messages.contains("failing: 13 findings at high or above"), messages);
+        assertEquals(10, messages.lines().filter(l -> l.matches("  [0-9]+\\. HIGH CVE-2030-[0-9]{4}, pom.xml:1")).count(),
+                messages);
+        assertTrue(messages.contains("  and 3 more, in the report"), messages);
+    }
+
+    @Test
+    void failOnNewAndFailOnRaisedNameTheirFindingsToo(@TempDir Path dir) throws Exception {
+        String before = baselineOf(dir, scanOfLibrary(dir, "before.sarif", "CVE-2030-0001"));
+        String after = scanOfLibrary(dir, "after.sarif", "CVE-2030-0001", "CVE-2030-0002");
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--baseline", before, "--fail-on-raised", "high", after));
+        String messages = err.toString(StandardCharsets.UTF_8);
+        assertTrue(messages.contains("failing: 1 disclosed or raised finding at high or above"), messages);
+        assertTrue(messages.contains("CVE-2030-0002, pom.xml:1"), messages);
+        assertFalse(messages.contains("CVE-2030-0001, pom.xml"), "the finding that was already there is not named");
+    }
+
+    @Test
+    void theRunCountsTheExceptionsThatEndSoonAndTheNumberOfDaysCanBeChosen(@TempDir Path dir) throws Exception {
+        String file = exceptionsFile(dir, """
+                {"exceptions": [
+                  {"cve": "CVE-2021-44228", "package": "org.apache.logging.log4j:log4j-core",
+                   "reason": "Not reachable.", "approvedBy": "A. Name", "expires": "2027-01-10"},
+                  {"cve": "CVE-2022-42889", "package": "org.apache.commons:commons-text",
+                   "reason": "Not used.", "approvedBy": "A. Name", "expires": "2027-01-15"},
+                  {"cve": "CVE-2023-34062", "package": "io.projectreactor.netty:reactor-netty-http",
+                   "reason": "Internal.", "approvedBy": "A. Name", "expires": "2027-06-30"},
+                  {"cve": "CVE-2020-0001", "package": "*",
+                   "reason": "Old.", "approvedBy": "A. Name", "expires": "2026-12-31"}
+                ]}
+                """);
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-01-01", "--exceptions", file, fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .contains("note: 2 exceptions expire within 14 days, the first on 2027-01-10"),
+                "14 days reaches the 15th; the one that already ended and the one in June are not counted: "
+                        + err.toString(StandardCharsets.UTF_8));
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-01-01", "--exceptions", file,
+                "--exceptions-soon", "9", fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .contains("note: 1 exception expires within 9 days, on 2027-01-10"), err.toString(StandardCharsets.UTF_8));
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-01-01", "--exceptions", file,
+                "--exceptions-soon", "8", fixture("trivy.sarif")));
+        assertFalse(err.toString(StandardCharsets.UTF_8).contains("expire within"), err.toString(StandardCharsets.UTF_8));
+        err.reset();
+
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-01-10", "--exceptions", file,
+                "--exceptions-soon", "0", fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("note: 1 exception expires within 0 days, on 2027-01-10"),
+                "an exception applies through the day it expires: " + err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void exceptionsSoonNeedsTheExceptionsFileAndAWholeNumberOfDays(@TempDir Path dir) throws Exception {
+        String file = exceptionsFile(dir, CRITICAL_PAIR);
+        assertEquals(FixFirst.EXIT_USAGE, run("--exceptions-soon", "7", fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("--exceptions-soon needs --exceptions"),
+                err.toString(StandardCharsets.UTF_8));
+        for (String bad : new String[] {"1.5", "seven", "3651"}) {
+            err.reset();
+            assertEquals(FixFirst.EXIT_USAGE, run("--run-date", "2027-01-01", "--exceptions", file,
+                    "--exceptions-soon", bad, fixture("trivy.sarif")), bad);
+            assertTrue(err.toString(StandardCharsets.UTF_8).contains("--exceptions-soon must be a whole number of days"
+                    + " from 0 to 3650, was: " + bad), err.toString(StandardCharsets.UTF_8));
+        }
+        err.reset();
+        assertEquals(FixFirst.EXIT_USAGE, run("--run-date", "2027-01-01", "--exceptions", file,
+                "--exceptions-soon", "-1", fixture("trivy.sarif")), "a negative number is a usage error too");
+    }
+
+    @Test
     void theDayAfterAnExceptionExpiresItsFindingCountsAgainAndTheRunSaysSo(@TempDir Path dir) throws Exception {
         assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "critical", "--run-date", "2027-04-01",
                 "--exceptions", exceptionsFile(dir, CRITICAL_PAIR), fixture("trivy.sarif")));
