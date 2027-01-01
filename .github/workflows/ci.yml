@@ -35,6 +35,11 @@ jobs:
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
+      # The exceptions editor (tools/exceptions-editor) is plain JavaScript with no build step;
+      # its tests use the Node.js that the runner already has.
+      - name: Test the exceptions editor
+        run: node --test "tools/exceptions-editor/*.test.js"
+
       # A second build of the same commit must give a byte-identical jar, so anyone can
       # rebuild a release from its tag and compare the SHA-256 with SHA256SUMS.
       - name: Check that the build is reproducible
