@@ -399,7 +399,7 @@
   /**
    * The state of an entry on a day, as fix-first judges it with --run-date: an exception applies
    * through the day it expires. "soon" is an entry that still applies and ends within soonDays (14 unless the page says
-   * otherwise); fix-first itself has no such state, it is only a reminder in this page.
+   * otherwise). fix-first does not judge it: --exceptions-soon only counts such entries in a note.
    */
   function stateOf(entry, today, soonDays) {
     const soon = soonDays === undefined ? SOON_DAYS : soonDays;

@@ -841,6 +841,21 @@ class FixFirstTest {
     }
 
     @Test
+    void theNoteNamesTheEarliestEndDateWhateverTheOrderOfTheFile(@TempDir Path dir) throws Exception {
+        String file = exceptionsFile(dir, """
+                {"exceptions": [
+                  {"cve": "CVE-2021-44228", "package": "a", "reason": "r", "approvedBy": "A. Name", "expires": "2027-01-10"},
+                  {"cve": "CVE-2022-42889", "package": "b", "reason": "r", "approvedBy": "A. Name", "expires": "2027-01-06"},
+                  {"cve": "CVE-2023-34062", "package": "c", "reason": "r", "approvedBy": "A. Name", "expires": "2027-01-08"}
+                ]}
+                """);
+        assertEquals(FixFirst.EXIT_OK, run("--run-date", "2027-01-01", "--exceptions", file, fixture("trivy.sarif")));
+        assertTrue(err.toString(StandardCharsets.UTF_8)
+                .contains("note: 3 exceptions expire within 14 days, the first on 2027-01-06"),
+                err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
     void exceptionsSoonNeedsTheExceptionsFileAndAWholeNumberOfDays(@TempDir Path dir) throws Exception {
         String file = exceptionsFile(dir, CRITICAL_PAIR);
         assertEquals(FixFirst.EXIT_USAGE, run("--exceptions-soon", "7", fixture("trivy.sarif")));

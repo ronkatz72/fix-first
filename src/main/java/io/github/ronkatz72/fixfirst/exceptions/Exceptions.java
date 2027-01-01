@@ -7,6 +7,7 @@ import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -253,12 +254,16 @@ public final class Exceptions {
     }
 
     /**
-     * The entries that still apply on {@code today} and end within {@code days} days of it, in the
-     * order of the file. An entry ends soon even when it matches nothing: the date is what matters.
+     * The entries that still apply on {@code today} and end within {@code days} days of it, with the
+     * earliest end first and, for the same day, in the order of the file. An entry ends soon even when
+     * it matches nothing: the date is what matters.
      */
     public List<ExceptionEntry> endingSoon(LocalDate today, int days) {
         LocalDate last = today.plusDays(days);
-        return entries.stream().filter(e -> e.validOn(today) && !e.expires().isAfter(last)).toList();
+        return entries.stream()
+                .filter(e -> e.validOn(today) && !e.expires().isAfter(last))
+                .sorted(Comparator.comparing(ExceptionEntry::expires))
+                .toList();
     }
 
     /** How many ranked findings are accepted. */

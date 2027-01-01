@@ -146,7 +146,8 @@ server, and the page makes no network requests.
 
 - Open an exceptions file. Each exception is shown with its state on the day you choose (the
   default is today): valid, expires soon (by default 14 days or fewer left; the number is a field on the page), or expired.
-  Only the page has "expires soon"; fix-first knows valid and expired. A file that
+  fix-first itself judges only valid and expired; it counts the ones that end soon in a note
+  (`--exceptions-soon`), and the page shows them in the list. A file that
   fix-first would refuse is not opened; the page says why, entry by entry, so that saving can
   never drop an entry it could not read.
 - Edit or remove an exception, or add one by hand. The reason, the approver and the date are marked
