@@ -80,6 +80,14 @@
 
   // ---- the list of exceptions ----
 
+  function isSoon(entry) {
+    try {
+      return core.stateOf(entry, today(), soonDays()) === 'soon';
+    } catch (e) {
+      return false;
+    }
+  }
+
   function stateBadge(entry) {
     let day;
     try {
@@ -117,7 +125,14 @@
     }
     const head = el('tr', null, ...['State', 'Finds', 'Reason', 'Approved by', 'Expires', 'Ticket', '']
       .map((name) => el('th', {scope: 'col'}, name)));
-    const rows = state.entries.map((entry, index) => {
+    // The position in the file stays the entry's number when some are hidden.
+    const shown = state.entries.map((entry, index) => ({entry, index}))
+      .filter(({entry}) => !$('only-soon').checked || isSoon(entry));
+    if (shown.length === 0) {
+      box.appendChild(el('p', {className: 'empty'}, 'No exception expires within ' + soonDays() + ' days.'));
+      return;
+    }
+    const rows = shown.map(({entry, index}) => {
       const confirming = state.removing === index;
       return el('tr', null,
         el('td', null, stateBadge(entry)),
@@ -430,6 +445,7 @@
     $('today').value = new Date().toISOString().slice(0, 10);
     $('today').addEventListener('change', render);
     $('soon-days').addEventListener('input', render);
+    $('only-soon').addEventListener('change', render);
     $('open-file').addEventListener('click', onOpenFile);
     $('new-file').addEventListener('click', onNewFile);
     $('save').addEventListener('click', onSave);

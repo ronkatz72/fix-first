@@ -50,3 +50,4 @@ td.wrap { overflow-wrap: anywhere; }
 td.nowrap { white-space: nowrap; }
 input.narrow { width: 5rem; }
 .required { color: var(--bad); font-weight: 400; font-size: .8rem; }
+label.inline { font-weight: 400; margin-left: 1rem; }
