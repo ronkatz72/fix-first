@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Nothing is loaded from anywhere and nothing is sent anywhere: no other site's scripts, fonts or
+     images, no requests. The page only reads the files you give it and writes the one you save. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>fix-first exceptions editor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Exceptions editor</h1>
+  <p class="note">Reads and edits the file for <code>fix-first --exceptions</code>. Everything happens in
+    this page: nothing is uploaded. Text from the file and from a report is shown as text only.</p>
+
+  <section aria-labelledby="h-file">
+    <h2 id="h-file">Exceptions file</h2>
+    <div class="row">
+      <button type="button" id="open-file">Open file…</button>
+      <button type="button" id="new-file">New file</button>
+      <button type="button" id="save" disabled>Save</button>
+      <button type="button" id="download" disabled>Download</button>
+      <span id="file-status" role="status"></span>
+    </div>
+    <input type="file" id="file-input" accept=".json,application/json" hidden>
+    <p id="file-error" class="error" role="alert" hidden></p>
+  </section>
+
+  <section aria-labelledby="h-entries">
+    <h2 id="h-entries">Exceptions</h2>
+    <div class="row">
+      <label for="today">Judged on</label>
+      <input type="date" id="today">
+      <span class="hint">the day of <code>--run-date</code>. It starts as today in UTC, from your computer's clock.</span>
+    </div>
+    <div class="row">
+      <label for="soon-days">Expires soon</label>
+      <input type="number" id="soon-days" min="0" max="3650" step="1" value="14" class="narrow">
+      <span class="hint">days before the end date. Only this page uses it; fix-first has no such state.</span>
+      <label class="inline"><input type="checkbox" id="only-soon"> Show only the ones that expire soon</label>
+    </div>
+    <p id="summary" role="status"></p>
+    <div id="entries"></div>
+    <div class="row"><button type="button" id="add-entry">Add an exception</button></div>
+  </section>
+
+  <section id="editor" aria-labelledby="h-editor" hidden>
+    <h2 id="h-editor">Exception</h2>
+    <p class="note">Required: the reason, who approved it, the expiry date, and one way to find the finding
+      (a CVE with a package, a fingerprint, or a rule with a path). Fields marked <span class="required">required</span> cannot be empty.</p>
+    <div id="suggestions"></div>
+    <div id="fields" class="fields"></div>
+    <ul id="entry-errors" class="error"></ul>
+    <div class="row">
+      <button type="button" id="apply-entry">Keep this exception</button>
+      <button type="button" id="cancel-entry">Cancel</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-report">
+    <h2 id="h-report">Add from a report</h2>
+    <p class="note">Open a JSON report of fix-first (<code>--format json</code>) to add an exception for one of its findings.</p>
+    <div class="row">
+      <button type="button" id="open-report">Open report…</button>
+      <span id="report-status" role="status"></span>
+    </div>
+    <input type="file" id="report-input" accept=".json,application/json" hidden>
+    <p id="report-error" class="error" role="alert" hidden></p>
+    <div id="report-tools" hidden>
+      <div class="row">
+        <label for="filter">Filter</label>
+        <input type="search" id="filter" placeholder="tool, rule, CVE, package or file" autocomplete="off">
+      </div>
+      <div id="findings"></div>
+    </div>
+  </section>
+</main>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

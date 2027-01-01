@@ -121,6 +121,34 @@ there.
 `fix-first verify` takes `--exceptions FILE` and checks the file against the hash in the report,
 as it does for the scanner files. See [Command line](cli.md#checking-files-against-a-report).
 
+## The editor
+
+(Not released yet.) `tools/exceptions-editor/index.html` is one page for reading and editing the
+exceptions file. Open it from your disk in a browser; there is nothing to install or build, no
+server, and the page makes no network requests.
+
+- Open an exceptions file. Each exception is shown with its state on the day you choose (the
+  default is today): valid, expires soon (by default 14 days or fewer left; the number is a field on the page), or expired.
+  Only the page has "expires soon"; fix-first knows valid and expired. A file that
+  fix-first would refuse is not opened; the page says why, entry by entry, so that saving can
+  never drop an entry it could not read.
+- Edit or remove an exception, or add one by hand. The reason, the approver and the date are marked
+  as required, and so is one way to find the finding. The form checks the same rules as
+  `--exceptions`: a CVE needs a package, a rule needs a path, the date must be a real day, and
+  every text is a string.
+- Open a JSON report of fix-first to add an exception from one of its findings. The selectors are
+  filled in (a CVE in a package, a fingerprint, or a rule in a file) and you write the reason, the
+  approver and the date.
+- Save. In Chrome and Edge the page writes to the file you opened; in other browsers it downloads
+  the file. The file is written as JSON with two-space indentation and a fixed key order.
+
+Everything that comes from a file is shown as text, never as HTML, and an entry with invisible or
+direction-changing characters is marked. The page does not tell you which exceptions match no
+finding; `fix-first` prints that as a warning when it runs.
+
+The page is checked by `node --test tools/exceptions-editor/core.test.js`, which also fails if the
+page starts to build HTML from text or to use the network.
+
 ## Keeping the file safe
 
 The file decides what does not count, so whoever can change it can make a finding go away. Two
