@@ -10,7 +10,7 @@ only added, never renamed or removed.
   "summary": { "findings", "byPriority": {"critical", "high", ...}, "knownExploited",
                "raised", "duplicatesMerged", "byTool": {"Trivy": 5, ...}, "suppressed",
                "owaspTop10": {"A01:2025", ..., "A10:2025", "none"},
-               "exceptions": {"accepted", "expired", "stale"}   (only with --exceptions) },
+               "exceptions": {"accepted", "expired", "stale", "partial"}   (only with --exceptions) },
   "run":     {"date", "id", "commit"}   (only when --run-date, --run-id or --commit-sha is given)
   "intel":   { "kev": {"version", "cves"} or null,
                "epss": {"scoreDate", "cves", "threshold"} or null },
@@ -33,7 +33,7 @@ only added, never renamed or removed.
                    or null   (only with --exceptions; also on the findings of "suppressed")
   } ],
   "exceptions": [ {"fingerprint", "cve", "package", "version", "rule", "path", "reason",
-                   "approvedBy", "expires", "ticket", "matches", "stale"} ],
+                   "approvedBy", "expires", "ticket", "matches", "stale", "partial"} ],
                                   (only with --exceptions; a key the entry does not use is null)
   "packages": {"schema": 1, "groups": [ ... ]},   (see "Grouping by package")
   "suppressed": [ ... ]   (only with --include-suppressed)

@@ -155,20 +155,23 @@ public final class JsonReport implements ReportFormat {
 
     /**
      * How many of the findings in the report are accepted, how many have an exception that
-     * expired (and count again), and how many entries of the file match no finding at all.
+     * expired (and count again), how many entries of the file match no finding at all, and how
+     * many name a finding but cannot accept it.
      */
     private static ObjectNode exceptionCounts(Exceptions exceptions, List<RankedFinding> active) {
         ObjectNode node = NODES.objectNode();
         node.put("accepted", exceptions.acceptedCount(active));
         node.put("expired", exceptions.expiredCount(active));
         node.put("stale", exceptions.stale().size());
+        node.put("partial", exceptions.partial().size());
         return node;
     }
 
     /**
      * The entries of the exceptions file, in its order, each with how many findings it matched.
      * A value the entry does not use is null, so every key is always there. {@code stale} is true
-     * for an entry that matched no finding.
+     * for an entry that names no finding, and {@code partial} for one that names a finding and
+     * accepts none, which is still needed.
      */
     private static ArrayNode exceptionEntries(Exceptions exceptions) {
         ArrayNode list = NODES.arrayNode();
@@ -186,7 +189,8 @@ public final class JsonReport implements ReportFormat {
             node.put("expires", e.expires().toString());
             node.put("ticket", e.ticket());
             node.put("matches", exceptions.covered().get(i));
-            node.put("stale", exceptions.covered().get(i) == 0);
+            node.put("stale", exceptions.isStale(i));
+            node.put("partial", exceptions.isPartial(i));
         }
         return list;
     }

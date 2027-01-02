@@ -5,6 +5,7 @@ import io.github.ronkatz72.fixfirst.dedupe.Fingerprint;
 import io.github.ronkatz72.fixfirst.exceptions.Exceptions;
 import io.github.ronkatz72.fixfirst.exceptions.ExceptionsFile;
 import io.github.ronkatz72.fixfirst.model.Finding;
+import io.github.ronkatz72.fixfirst.model.Location;
 import io.github.ronkatz72.fixfirst.model.Severity;
 import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import static io.github.ronkatz72.fixfirst.report.JsonReportTest.code;
 import static io.github.ronkatz72.fixfirst.report.JsonReportTest.json;
@@ -423,5 +425,31 @@ class ExceptionsReportTest {
                 "two findings, not the four matches");
         assertEquals("b", root.get("findings").get(0).get("exception").get("approvedBy").asText(),
                 "of two exceptions that apply, the one that expires last is shown");
+    }
+
+    @Test
+    void theJsonReportDoesNotCallAnEntryStaleThatNamesAFindingButCannotAcceptIt() throws Exception {
+        Finding both = new Finding("Trivy", "GHSA-aaaa-bbbb-cccc", Severity.HIGH, 7.5,
+                "Package: org.example:lib\nInstalled Version: 1.0", new Location("pom.xml", 3), Set.of(),
+                Set.of("CVE-2030-0001", "CVE-2030-0002"), false);
+        List<RankedFinding> one = List.of(new RankedFinding(both, Severity.HIGH, null, null, null, null, List.of()));
+        String json = "{\"exceptions\": ["
+                + "{\"cve\": \"CVE-2030-0001\", \"package\": \"org.example:lib\", \"reason\": \"r\","
+                + " \"approvedBy\": \"a\", \"expires\": \"2027-03-31\"},"
+                + "{\"cve\": \"CVE-2099-0001\", \"package\": \"org.example:lib\", \"reason\": \"r\","
+                + " \"approvedBy\": \"a\", \"expires\": \"2027-03-31\"}]}";
+        Exceptions exceptions = Exceptions.apply(file(json), one, Fingerprint.v2WithMerged(one),
+                LocalDate.of(2027, 2, 1));
+        JsonNode root = json(new JsonReport(), one, new ReportContext(false, null, null, null, 0, null, List.of(),
+                Inputs.none(), exceptions));
+        JsonNode partial = root.get("exceptions").get(0);
+        assertEquals(0, partial.get("matches").asInt());
+        assertFalse(partial.get("stale").asBoolean());
+        assertTrue(partial.get("partial").asBoolean());
+        JsonNode stale = root.get("exceptions").get(1);
+        assertTrue(stale.get("stale").asBoolean());
+        assertFalse(stale.get("partial").asBoolean());
+        assertEquals(1, root.get("summary").get("exceptions").get("stale").asInt());
+        assertEquals(1, root.get("summary").get("exceptions").get("partial").asInt());
     }
 }
