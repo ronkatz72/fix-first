@@ -914,6 +914,29 @@ class FixFirstTest {
     }
 
     @Test
+    void anExceptionForOneOfTwoCvesOfAFindingIsWarnedAboutAndTheFindingStillFailsTheBuild(@TempDir Path dir)
+            throws Exception {
+        String scan = Files.writeString(dir.resolve("two.sarif"), """
+                {"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Trivy","rules":[{"id":"GHSA-aaaa-bbbb-cccc",
+                "properties":{"security-severity":"7.5","tags":["HIGH","CVE-2030-0001","CVE-2030-0002"]}}]}},
+                "results":[{"ruleId":"GHSA-aaaa-bbbb-cccc","level":"error","message":{"text":
+                "Package: org.example:lib\\nInstalled Version: 1.0\\nSeverity: HIGH"},
+                "locations":[{"physicalLocation":{"artifactLocation":{"uri":"pom.xml"},
+                "region":{"startLine":1}}}]}]}]}
+                """).toString();
+        String one = """
+                {"exceptions": [{"cve": "CVE-2030-0001", "package": "org.example:lib", "reason": "Not reachable.",
+                  "approvedBy": "A. Name", "expires": "2027-03-31"}]}
+                """;
+        assertEquals(FixFirst.EXIT_FAIL_ON, run("--fail-on", "high", "--run-date", "2027-03-31",
+                "--exceptions", exceptionsFile(dir, one), scan));
+        String messages = err.toString(StandardCharsets.UTF_8);
+        assertTrue(messages.contains("warning: an exception does not accept the finding it names: cve CVE-2030-0001,"
+                + " package org.example:lib (expires 2027-03-31)"), messages);
+        assertFalse(messages.contains("matches no finding"), messages);
+    }
+
+    @Test
     void theNotesAboutExceptionsDoNotCountAFindingThatTheScannerSuppressed(@TempDir Path dir) throws Exception {
         String active = oneResult(dir, "CVE-2030-0001", "error", false);
         String suppressed = oneResult(dir, "CVE-2030-0002", "error", true);

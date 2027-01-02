@@ -517,6 +517,10 @@ public final class FixFirst {
             warning(err, expired + (expired == 1 ? " finding has an exception that has expired, so it counts again"
                     : " findings have an exception that has expired, so they count again"));
         }
+        for (ExceptionEntry part : exceptions.partial()) {
+            warning(err, "an exception does not accept the finding it names: " + TextReport.clean(part.describe())
+                    + " (expires " + part.expires() + "). " + Exceptions.PARTIAL_ADVICE);
+        }
         for (ExceptionEntry stale : exceptions.stale()) {
             warning(err, "an exception matches no finding: " + TextReport.clean(stale.describe())
                     + " (expires " + stale.expires() + "). " + Exceptions.STALE_ADVICE);

@@ -284,4 +284,82 @@ class ExceptionsTest {
                 ranked, Fingerprint.v2WithMerged(ranked), DAY);
         assertEquals(List.of(2), result.covered());
     }
+
+    private static Finding twoCves() {
+        return new Finding("Trivy", "GHSA-aaaa-bbbb-cccc", Severity.HIGH, 7.5,
+                "Package: org.example:lib\nInstalled Version: 1.0", new Location("pom.xml", 3), Set.of(),
+                Set.of("CVE-2030-0001", "CVE-2030-0002"), false);
+    }
+
+    private static String cveEntry(String cve, String expires) {
+        return entry("\"cve\": \"" + cve + "\", \"package\": \"org.example:lib\"", expires);
+    }
+
+    @Test
+    void anExceptionForOneCveDoesNotAcceptAFindingThatHasAnotherCveWithoutOne() throws Exception {
+        Finding both = twoCves();
+        Exceptions result = apply(file(cveEntry("CVE-2030-0001", "2027-12-31")), DAY, both);
+        assertNull(result.of(both));
+        assertEquals(1, result.partial().size(), "the entry is said to accept nothing");
+        assertTrue(result.stale().isEmpty(), "and it is not said to match nothing");
+    }
+
+    @Test
+    void aFindingWithTwoCvesIsAcceptedWhenEveryCveHasAnException() throws Exception {
+        Finding both = twoCves();
+        Exceptions result = apply(file(cveEntry("CVE-2030-0001", "2027-12-31"),
+                cveEntry("CVE-2030-0002", "2027-11-30")), DAY, both);
+        assertTrue(result.of(both).accepts());
+        assertTrue(result.partial().isEmpty());
+    }
+
+    @Test
+    void whenOneOfTwoCvesHasAnExpiredExceptionTheFindingCountsAgain() throws Exception {
+        Finding both = twoCves();
+        Exceptions result = apply(file(cveEntry("CVE-2030-0001", "2027-12-31"),
+                cveEntry("CVE-2030-0002", "2027-03-01")), DAY, both);
+        assertFalse(result.of(both).accepts());
+        assertTrue(result.of(both).expired());
+    }
+
+    @Test
+    void anExceptionForASmallerReportDoesNotAcceptAFindingAnotherToolReportsAsCritical() throws Exception {
+        Finding low = new Finding("Semgrep OSS", "weak-check", Severity.LOW, null, "Weak check",
+                new Location("src/Orders.java", 40), Set.of(), Set.of(), false);
+        Finding critical = new Finding("CodeQL", "java/command-injection", Severity.CRITICAL, 9.8, "Command built"
+                + " from user input", low.location(), Set.of("CWE-78"), Set.of(), false);
+        RankedFinding merged = new RankedFinding(critical, critical.severity(), null, null, null, null, List.of(),
+                List.of(low));
+        Exceptions result = Exceptions.apply(file(entry("\"rule\": \"weak-check\","
+                + " \"path\": \"src/Orders.java\"", "2027-12-31")), List.of(merged),
+                Fingerprint.v2WithMerged(List.of(merged)), DAY);
+        assertFalse(result.accepts(merged));
+        assertEquals(1, result.partial().size());
+        assertTrue(result.stale().isEmpty());
+    }
+
+    @Test
+    void anExceptionForTheReportThatIsShownAcceptsItWhateverTheOthersSay() throws Exception {
+        Finding low = new Finding("Semgrep OSS", "weak-check", Severity.LOW, null, "Weak check",
+                new Location("src/Orders.java", 40), Set.of(), Set.of(), false);
+        Finding critical = new Finding("CodeQL", "java/command-injection", Severity.CRITICAL, 9.8, "Command built"
+                + " from user input", low.location(), Set.of("CWE-78"), Set.of(), false);
+        RankedFinding merged = new RankedFinding(critical, critical.severity(), null, null, null, null, List.of(),
+                List.of(low));
+        Exceptions result = Exceptions.apply(file(entry("\"rule\": \"java/command-injection\","
+                + " \"path\": \"src/Orders.java\"", "2027-12-31")), List.of(merged),
+                Fingerprint.v2WithMerged(List.of(merged)), DAY);
+        assertTrue(result.accepts(merged));
+    }
+
+    @Test
+    void aCveInTheMessageOfACodeFindingIsNotAcceptedByAnyPackage() throws Exception {
+        Finding mention = new Finding("Semgrep OSS", "unsafe-eval", Severity.HIGH, null,
+                "Evaluates input, see CVE-2021-44228 for the same mistake", new Location("src/Eval.java", 9),
+                Set.of("CWE-95"), Set.of("CVE-2021-44228"), false);
+        Exceptions result = apply(file(entry("\"cve\": \"CVE-2021-44228\", \"package\": \"*\"", "2027-12-31")),
+                DAY, mention, LOG4J);
+        assertNull(result.of(mention));
+        assertTrue(result.of(LOG4J).accepts(), "the dependency finding of that CVE is still accepted");
+    }
 }
