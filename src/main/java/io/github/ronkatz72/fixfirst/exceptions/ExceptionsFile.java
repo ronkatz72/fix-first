@@ -229,13 +229,37 @@ public final class ExceptionsFile {
             throw new IllegalArgumentException("\"" + key + "\" must be a string, in quotes");
         }
         String text = value.textValue().strip();
-        if (text.isEmpty()) {
+        if (text.isEmpty() || isBlank(text)) {
             throw new IllegalArgumentException("\"" + key + "\" is empty");
         }
         if (text.length() > MAX_TEXT_LENGTH) {
             throw new IllegalArgumentException("\"" + key + "\" is longer than " + MAX_TEXT_LENGTH + " characters");
         }
         return text;
+    }
+
+    /**
+     * True when nothing of the text can be seen: only white space, no-break spaces and invisible
+     * characters (control, zero width, blank fillers, tags and direction marks). A reason made of
+     * them would read as a reason and say nothing. The exceptions editor (tools/exceptions-editor)
+     * has the same lists, and the files of src/test/resources/exceptions-corpus are read by both.
+     */
+    static boolean isBlank(String text) {
+        return text.codePoints().allMatch(cp -> isSpace(cp) || isInvisible(cp));
+    }
+
+    private static boolean isSpace(int cp) {
+        return cp >= 0x09 && cp <= 0x0d || cp >= 0x1c && cp <= 0x20 || cp == 0xa0 || cp == 0x1680
+                || cp >= 0x2000 && cp <= 0x200a || cp == 0x2028 || cp == 0x2029 || cp == 0x202f
+                || cp == 0x205f || cp == 0x3000;
+    }
+
+    private static boolean isInvisible(int cp) {
+        return cp <= 0x08 || cp == 0x0b || cp == 0x0c || cp >= 0x0e && cp <= 0x1f || cp >= 0x7f && cp <= 0x9f
+                || cp == 0xad || cp == 0x61c || cp == 0x115f || cp == 0x1160 || cp == 0x180e
+                || cp >= 0x200b && cp <= 0x200f || cp >= 0x2028 && cp <= 0x202e || cp >= 0x2060 && cp <= 0x206f
+                || cp == 0x2800 || cp == 0x3164 || cp == 0xfeff || cp == 0xffa0 || cp >= 0xfff9 && cp <= 0xfffb
+                || cp >= 0xe0000 && cp <= 0xe007f;
     }
 
     private static String required(JsonNode node, String key) {

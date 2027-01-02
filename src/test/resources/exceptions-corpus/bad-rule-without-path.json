@@ -1,0 +1,10 @@
+{
+ "exceptions": [
+  {
+   "rule": "sqli",
+   "reason": "r",
+   "approvedBy": "a",
+   "expires": "2027-03-31"
+  }
+ ]
+}

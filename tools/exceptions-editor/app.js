@@ -25,6 +25,7 @@
     entries: [],
     fileName: 'exceptions.json',
     handle: null,
+    savedText: null,    // what the file held when it was opened or last written, to see a change on disk
     opened: false,
     dirty: false,
     editing: null,      // null: closed, -1: a new entry, else the index being edited
@@ -54,6 +55,21 @@
       node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
     }
     return node;
+  }
+
+  /** A value from a file, isolated from the text around it, so that a direction mark in it cannot reorder the page. */
+  function isolated(value) {
+    return el('bdi', null, value === null || value === undefined ? '' : String(value));
+  }
+
+  function invisibleBadge(title) {
+    return el('span', {className: 'badge invisible', title: title || 'An invisible or direction-changing character'},
+      'invisible characters');
+  }
+
+  /** The text of a file as UTF-8, or a ReadError that says it is not. */
+  async function readText(file) {
+    return core.decodeUtf8(new Uint8Array(await file.arrayBuffer()));
   }
 
   function showError(node, message) {
@@ -136,14 +152,12 @@
       const confirming = state.removing === index;
       return el('tr', null,
         el('td', null, stateBadge(entry)),
-        el('td', {className: 'wrap'}, core.describe(entry),
-          core.entryHasInvisible(entry)
-            ? el('span', {className: 'badge invisible', title: 'An invisible or direction-changing character'},
-              'invisible characters') : null),
-        el('td', {className: 'wrap'}, entry.reason),
-        el('td', {className: 'wrap'}, entry.approvedBy),
-        el('td', {className: 'nowrap'}, entry.expires),
-        el('td', {className: 'wrap'}, entry.ticket === null ? '' : entry.ticket),
+        el('td', {className: 'wrap'}, isolated(core.describe(entry)),
+          core.entryHasInvisible(entry) ? invisibleBadge() : null),
+        el('td', {className: 'wrap'}, isolated(entry.reason)),
+        el('td', {className: 'wrap'}, isolated(entry.approvedBy)),
+        el('td', {className: 'nowrap'}, isolated(entry.expires)),
+        el('td', {className: 'wrap'}, isolated(entry.ticket)),
         el('td', null,
           el('button', {type: 'button', onclick: () => openEditor(index)}, 'Edit'), ' ',
           confirming
@@ -180,10 +194,17 @@
         : el('input', {...attributes, type: field.date ? 'date' : 'text', autocomplete: 'off', spellcheck: 'false'});
       input.value = values[field.key] === null || values[field.key] === undefined ? '' : values[field.key];
       state.fieldInputs[field.key] = input;
+      const warning = el('span', {className: 'warning', role: 'status'});
+      const check = () => {
+        warning.textContent = core.hasInvisible(input.value)
+          ? 'This has an invisible or direction-changing character. Remove it unless you put it there on purpose.' : '';
+      };
+      input.addEventListener('input', check);
+      check();
       grid.appendChild(el('div', {className: field.area ? 'full' : null},
         el('label', {for: id}, field.label,
           field.required ? el('span', {className: 'required'}, ' required') : null),
-        input, el('span', {className: 'hint'}, field.hint)));
+        input, el('span', {className: 'hint'}, field.hint), warning));
     }
     const box = $('suggestions');
     box.replaceChildren();
@@ -269,8 +290,10 @@
       return;
     }
     try {
-      const parsed = core.readExceptions(await file.text());
+      const text = await readText(file);
+      const parsed = core.readExceptions(text);
       state.entries = parsed.entries;
+      state.savedText = text;
       state.fileName = file.name;
       state.handle = handle || null;
       state.opened = true;
@@ -308,8 +331,10 @@
     state.entries = [];
     state.fileName = 'exceptions.json';
     state.handle = null;
+    state.savedText = null;
     state.opened = true;
     state.dirty = false;
+    state.removing = null;
     closeEditor();
     showError($('file-error'), '');
     render();
@@ -324,10 +349,36 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
-  async function onSave() {
-    const content = core.writeExceptions(state.entries);
-    showError($('file-error'), '');
+  /** True when the file on disk is no longer what this page opened or wrote last. */
+  async function changedOnDisk() {
+    if (!state.handle || state.savedText === null) {
+      return false;
+    }
     try {
+      return (await readText(await state.handle.getFile())) !== state.savedText;
+    } catch (e) {
+      return true;
+    }
+  }
+
+  async function onSave() {
+    showError($('file-error'), '');
+    let content;
+    try {
+      content = core.writeExceptions(state.entries);
+    } catch (e) {
+      if (!(e instanceof core.ReadError)) {
+        throw e;
+      }
+      showError($('file-error'), 'The file ' + e.message + '.');
+      return;
+    }
+    try {
+      if (await changedOnDisk()) {
+        showError($('file-error'), state.fileName + ' has changed on disk since it was opened here, so nothing was'
+          + ' written. Use Download to keep your changes, and open the file again.');
+        return;
+      }
       if (!state.handle && window.showSaveFilePicker) {
         state.handle = await window.showSaveFilePicker({suggestedName: state.fileName,
           types: [{description: 'JSON', accept: {'application/json': ['.json']}}]});
@@ -337,6 +388,7 @@
         const writable = await state.handle.createWritable();
         await writable.write(content);
         await writable.close();
+        state.savedText = content;
         state.dirty = false;
         render();
         return;
@@ -355,7 +407,18 @@
   }
 
   function onDownload() {
-    download(core.writeExceptions(state.entries));
+    let content;
+    try {
+      content = core.writeExceptions(state.entries);
+    } catch (e) {
+      if (!(e instanceof core.ReadError)) {
+        throw e;
+      }
+      showError($('file-error'), 'The file ' + e.message + '.');
+      return;
+    }
+    showError($('file-error'), '');
+    download(content);
     state.dirty = false;
     render();
   }
@@ -365,7 +428,7 @@
   async function loadReport(file) {
     showError($('report-error'), '');
     try {
-      const report = core.readReport(await file.text());
+      const report = core.readReport(await readText(file));
       state.findings = report.findings;
       $('report-status').textContent = file.name + ': ' + report.findings.length
         + (report.findings.length === 1 ? ' finding' : ' findings')
@@ -406,14 +469,13 @@
       .map((name) => el('th', {scope: 'col'}, name)));
     const rows = matching.slice(0, MAX_FINDINGS_SHOWN).map((f) => el('tr', null,
       el('td', null, String(f.rank)),
-      el('td', null, f.priority),
-      el('td', {className: 'wrap'}, '[' + f.tool + '] ' + f.ruleId,
-        f.cves.length > 0 && f.cves.join(' ') !== f.ruleId ? ' (' + f.cves.join(', ') + ')' : '',
-        core.hasInvisible(f.ruleId) || core.hasInvisible(f.tool) || core.hasInvisible(f.uri)
-          ? el('span', {className: 'badge invisible'}, 'invisible characters') : null),
-      el('td', {className: 'wrap'}, (f.packageName === null ? '' : f.packageName
+      el('td', null, isolated(f.priority)),
+      el('td', {className: 'wrap'}, isolated('[' + f.tool + '] ' + f.ruleId
+        + (f.cves.length > 0 && f.cves.join(' ') !== f.ruleId ? ' (' + f.cves.join(', ') + ')' : '')),
+        core.findingHasInvisible(f) ? invisibleBadge() : null),
+      el('td', {className: 'wrap'}, isolated((f.packageName === null ? '' : f.packageName
         + (f.packageVersion === null ? '' : ' ' + f.packageVersion) + ', ')
-        + f.uri + (f.line > 0 ? ':' + f.line : '')),
+        + f.uri + (f.line > 0 ? ':' + f.line : ''))),
       el('td', null, el('button', {type: 'button', onclick: () => addFromFinding(f)}, 'Add exception'))));
     box.appendChild(el('table', null, el('thead', null, head), el('tbody', null, ...rows)));
     if (matching.length > MAX_FINDINGS_SHOWN) {

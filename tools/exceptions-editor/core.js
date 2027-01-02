@@ -55,6 +55,37 @@
   }
 
   /**
+   * The text of a file's bytes, as fix-first reads it: UTF-8 or nothing. A file.text() replaces a
+   * byte that is not UTF-8 with U+FFFD without a word, and the editor would then save a file that
+   * says something else than the one it opened.
+   */
+  function decodeUtf8(bytes) {
+    try {
+      return new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+    } catch (e) {
+      throw new ReadError('is not valid UTF-8 text');
+    }
+  }
+
+  // The characters that Java's String.strip() removes, which fix-first uses. JavaScript's trim()
+  // differs: it also removes U+00A0, U+2007, U+202F and U+FEFF and not U+001C to U+001F.
+  const STRIP_EDGES = /^[\t-\r\u001c-\u001f \u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+|[\t-\r\u001c-\u001f \u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$/g;
+
+  function strip(value) {
+    return value.replace(STRIP_EDGES, '');
+  }
+
+  /**
+   * True when nothing of the text can be seen: only white space, no-break spaces and the
+   * invisible characters of INVISIBLE. Such a reason would read as a reason and say nothing.
+   * The same test is in ExceptionsFile.java.
+   */
+  function isBlank(value) {
+    return !/[^\t-\r\u001c-\u001f \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u
+      .test(value.replace(INVISIBLE_ALL, ''));
+  }
+
+  /**
    * JSON.parse keeps the last of two equal keys without a word, and an editor that then writes
    * the file would drop the first. So this reads JSON itself: a key given twice is an error, as
    * it is for fix-first, and so is nesting over the depth fix-first accepts.
@@ -207,11 +238,14 @@
     return parsed;
   }
 
-  /** The path as fix-first compares it: forward slashes, no file: and no leading ./ or /. */
+  /**
+   * The path as fix-first compares it (ManifestPath.java): forward slashes, no file:// and no
+   * leading ./ or /. A path that starts with file: and not file:// stays as it is, as it does there.
+   */
   function normalizePath(uri) {
     let p = String(uri).replace(/\\/g, '/');
-    if (p.slice(0, 5).toLowerCase() === 'file:') {
-      p = p.slice(5);
+    if (p.slice(0, 7).toLowerCase() === 'file://') {
+      p = p.slice(7);
     }
     while (p.startsWith('./') || p.startsWith('/')) {
       p = p.slice(p.startsWith('/') ? 1 : 2);
@@ -244,8 +278,8 @@
     if (typeof v !== 'string') {
       throw new ReadError('"' + key + '" must be a string, in quotes');
     }
-    const t = v.trim();
-    if (t === '') {
+    const t = strip(v);
+    if (t === '' || isBlank(t)) {
       if (blankIsAbsent) {
         return null;
       }
@@ -386,7 +420,17 @@
       }
       return out;
     });
-    return JSON.stringify({exceptions: list}, null, 2) + '\n';
+    const content = JSON.stringify({exceptions: list}, null, 2) + '\n';
+    // Only a file that fix-first accepts is written: one over its limits would be refused there.
+    try {
+      readExceptions(content);
+    } catch (e) {
+      if (e instanceof ReadError) {
+        throw new ReadError('cannot be saved, fix-first would not read it: ' + e.message);
+      }
+      throw e;
+    }
+    return content;
   }
 
   function dayNumber(date) {
@@ -428,8 +472,12 @@
   }
 
   // Characters that have no place in a reason or a message: control characters, zero width
-  // characters and the ones that change the direction of the text around them.
-  const INVISIBLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/;
+  // characters, blank fillers (U+115F, U+1160, U+2800, U+3164, U+FFA0), the tag characters and the
+  // ones that change the direction of the text around them. The same list is in ExceptionsFile.java.
+  const INVISIBLE_CLASS = '\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u115f\\u1160\\u180e'
+    + '\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufeff\\uffa0\\ufff9-\\ufffb\\u{e0000}-\\u{e007f}';
+  const INVISIBLE = new RegExp('[' + INVISIBLE_CLASS + ']', 'u');
+  const INVISIBLE_ALL = new RegExp('[' + INVISIBLE_CLASS + ']', 'gu');
 
   function hasInvisible(value) {
     return typeof value === 'string' && INVISIBLE.test(value);
@@ -437,6 +485,12 @@
 
   function entryHasInvisible(entry) {
     return KEYS.some((key) => hasInvisible(entry[key]));
+  }
+
+  /** True when anything of a finding that the page shows has an invisible character. */
+  function findingHasInvisible(finding) {
+    return [finding.priority, finding.tool, finding.ruleId, finding.uri, finding.packageName,
+      finding.packageVersion, ...finding.cves].some(hasInvisible);
   }
 
   /** The findings of a fix-first JSON report, with what an entry is made from. */
@@ -455,6 +509,10 @@
       throw new ReadError('This is not a JSON report of fix-first. Make one with --format json.');
     }
     const findings = root.findings.map((f, index) => {
+      if (f === null || typeof f !== 'object' || Array.isArray(f)) {
+        throw new ReadError('This is not a JSON report of fix-first: finding ' + (index + 1)
+          + ' is not an object.');
+      }
       const location = f && f.location && typeof f.location === 'object' ? f.location : {};
       const pkg = f && f.package && typeof f.package === 'object' ? f.package : null;
       const fingerprints = f && f.fingerprints && typeof f.fingerprints === 'object' ? f.fingerprints : {};
@@ -520,6 +578,7 @@
   return {
     ReadError, KEYS, SELECTOR_KEYS, MAX_BYTES, MAX_ENTRIES, MAX_TEXT_LENGTH, SOON_DAYS, ANY_PACKAGE,
     parseStrictJson, normalizePath, isRealDate, checkEntry, readExceptions, writeExceptions,
-    stateOf, describe, hasInvisible, entryHasInvisible, readReport, suggestionsFor,
+    stateOf, describe, hasInvisible, entryHasInvisible, findingHasInvisible, readReport, suggestionsFor,
+    decodeUtf8, strip, isBlank,
   };
 });
