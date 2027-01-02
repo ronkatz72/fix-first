@@ -106,8 +106,8 @@ Options:
 | `--keep-previous` | Before replacing the `--output` file, rename it to `FILE.<date and time it was written>`, for example `fix-first.sarif.2026-12-10T12-31-05`. The date goes after the extension, so `*.sarif` does not match the kept copies. This happens only once the new report has been written; if it then cannot be moved into place, the previous one is moved back, and standard error says where it is. |
 | `--baseline FILE` | Compare with the JSON report of an earlier run. See [comparing with a baseline](baseline.md#comparing-with-a-baseline). |
 | `--run-date VALUE` | (New in 0.9.0.) Record when the scan ran: a date such as `2026-12-26` or a UTC time such as `2026-12-26T03:00:00Z`. fix-first does not read the clock, so there is no default. See [the `run` part of the JSON report](json-format.md#json). |
-| `--exceptions FILE` | (Not released yet.) A JSON file of exceptions: findings accepted until a date, with a reason and an approver. An accepted finding stays in the report and does not count for `--fail-on`, `--fail-on-new` and `--fail-on-raised`. Needs `--run-date`, because the day decides whether an exception still applies. See [exceptions](exceptions.md). |
-| `--exceptions-soon DAYS` | (Not released yet.) With `--exceptions`: the run says, on standard error, how many exceptions end within `DAYS` days of `--run-date`, from 0 to 3650. The default is 14. The report does not change. See [exceptions](exceptions.md#the-day-it-expires). |
+| `--exceptions FILE` | New in 0.12.0. A JSON file of exceptions: findings accepted until a date, with a reason and an approver. An accepted finding stays in the report and does not count for `--fail-on`, `--fail-on-new` and `--fail-on-raised`. Needs `--run-date`, because the day decides whether an exception still applies. See [exceptions](exceptions.md). |
+| `--exceptions-soon DAYS` | New in 0.12.0. With `--exceptions`: the run says, on standard error, how many exceptions end within `DAYS` days of `--run-date`, from 0 to 3650. The default is 14. The report does not change. See [exceptions](exceptions.md#the-day-it-expires). |
 | `--run-id TEXT` | Record an identifier of the run, such as the CI run id: up to 64 letters, digits and `. _ - : /`. |
 | `--commit-sha SHA` | Record the commit that was scanned: 40 or 64 lower case hexadecimal characters. |
 | `--include-suppressed` | Also list findings the scanner marked as suppressed, in a separate unranked section at the end. By default they are only counted. |
@@ -202,3 +202,17 @@ changes a file.
 `verify` shows that the files are the ones the report was made from. It does not show that the
 report itself is unchanged: whoever can change the report can change the hashes in it. A scanner
 file that is really called `verify` can be given as `./verify`.
+
+## Writing the exceptions editor
+
+New in 0.12.0. `fix-first editor <folder>` writes the page for editing the exceptions file into
+`<folder>`, which must not exist yet or be empty:
+
+```
+java -jar fix-first.jar editor exceptions-editor
+```
+
+It prints the address of `index.html`, which you open in Chrome or Edge. The command starts no
+server, opens no browser and reads no other file. Exit codes: 0 the files were written, 2 usage
+error, 4 the files could not be written. See [exceptions](exceptions.md#the-editor). A scanner file
+that is really called `editor` can be given as `./editor`.
