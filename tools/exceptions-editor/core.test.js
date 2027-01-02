@@ -250,3 +250,82 @@ test('the page does not build HTML, run text as code or reach the network', () =
   assert.ok(!/style\s*=/.test(html), 'no style attribute');
   assert.deepEqual([...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).sort(), ['app.js', 'core.js', 'style.css']);
 });
+
+// ---- the files that the tests of fix-first read too ----
+
+const CORPUS = path.join(__dirname, '..', '..', 'src', 'test', 'resources', 'exceptions-corpus');
+
+/** What the page does with the bytes of a file: UTF-8 or nothing, then the rules of fix-first. */
+function readBytes(bytes) {
+  return core.readExceptions(core.decodeUtf8(new Uint8Array(bytes)));
+}
+
+test('every file that fix-first is tested with is accepted or refused here as its name says', () => {
+  const names = fs.readdirSync(CORPUS).filter((name) => name.endsWith('.json')).sort();
+  assert.ok(names.length >= 20, 'the corpus has files to read');
+  for (const name of names) {
+    const bytes = fs.readFileSync(path.join(CORPUS, name));
+    if (name.startsWith('ok-')) {
+      assert.doesNotThrow(() => readBytes(bytes), name);
+    } else {
+      assert.ok(name.startsWith('bad-'), name + ' starts with ok- or bad-');
+      assert.throws(() => readBytes(bytes), core.ReadError, name);
+    }
+  }
+});
+
+test('bytes that are not UTF-8 are an error and are not read with a replacement character', () => {
+  assert.throws(() => core.decodeUtf8(new Uint8Array([0x61, 0xff, 0x62])), core.ReadError);
+  assert.equal(core.decodeUtf8(new Uint8Array([0x61, 0xc3, 0xa9])), 'a\u00e9');
+});
+
+test('strip removes what Java removes: U+001C yes, a no-break space and a byte order mark no', () => {
+  assert.equal(core.strip('\u001c a \u2003'), 'a');
+  assert.equal(core.strip('\u00a0a'), '\u00a0a');
+  assert.equal(core.strip('\ufeffa'), '\ufeffa');
+  assert.equal(core.strip('\u2007a'), '\u2007a');
+});
+
+test('a text of nothing that can be seen is blank and a text with one letter is not', () => {
+  for (const blank of ['\u200b', '\u00a0', ' \u202e\u2066 ', '\u3164', '\u2800', '\u{e0041}\u{e0042}', '\u001c']) {
+    assert.equal(core.isBlank(blank), true, JSON.stringify(blank));
+  }
+  assert.equal(core.isBlank('\u200bx'), false);
+});
+
+test('a path that starts with file: and not file:// is kept as written, as fix-first keeps it', () => {
+  assert.equal(core.normalizePath('file:a/b.java'), 'file:a/b.java');
+  assert.equal(core.normalizePath('FILE:///a/b.java'), 'a/b.java');
+  assert.equal(core.normalizePath('.\\src\\A.java'), 'src/A.java');
+});
+
+test('a file over the limits of fix-first is not written, as it would not be read there', () => {
+  const many = Array.from({length: 5001}, (_, i) => ({...ENTRY, fingerprint: null, ticket: 'T-' + i}));
+  const entries = many.map((e) => core.checkEntry(e, {blankIsAbsent: true}));
+  assert.throws(() => core.writeExceptions(entries), /cannot be saved/);
+  const big = core.checkEntry({...ENTRY, reason: 'x'.repeat(1000)}, {blankIsAbsent: true});
+  assert.throws(() => core.writeExceptions(Array.from({length: 1200}, () => big)), /cannot be saved/);
+});
+
+test('what the page writes for an ordinary list is read back unchanged', () => {
+  const entries = [core.checkEntry(ENTRY, {blankIsAbsent: true})];
+  assert.deepEqual(core.readExceptions(core.writeExceptions(entries)).entries, entries);
+});
+
+test('a report with a finding that is not an object is a ReadError and not a TypeError', () => {
+  for (const bad of [null, 1, 'x', []]) {
+    assert.throws(() => core.readReport(JSON.stringify({format: 'fix-first/1', findings: [bad]})), core.ReadError);
+  }
+});
+
+test('an invisible character in any shown part of a finding is noticed', () => {
+  const finding = {priority: 'HIGH', tool: 'Trivy', ruleId: 'CVE-2021-44228', uri: 'pom.xml',
+    packageName: 'a:b', packageVersion: '1.0', cves: ['CVE-2021-44228']};
+  assert.equal(core.findingHasInvisible(finding), false);
+  for (const key of ['priority', 'tool', 'ruleId', 'uri', 'packageName', 'packageVersion']) {
+    assert.equal(core.findingHasInvisible({...finding, [key]: 'a\u202eb'}), true, key);
+  }
+  assert.equal(core.findingHasInvisible({...finding, cves: ['CVE-2021-1\u200b']}), true);
+  assert.equal(core.hasInvisible('a\u3164b'), true);
+  assert.equal(core.hasInvisible('a\u{e0041}b'), true);
+});

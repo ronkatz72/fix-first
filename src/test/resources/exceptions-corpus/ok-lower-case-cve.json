@@ -1,0 +1,11 @@
+{
+ "exceptions": [
+  {
+   "cve": "cve-2021-44228",
+   "package": "org.example:lib",
+   "reason": "Not reachable.",
+   "approvedBy": "A. Name",
+   "expires": "2027-03-31"
+  }
+ ]
+}

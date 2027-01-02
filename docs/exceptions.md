@@ -43,6 +43,9 @@ The root is an object with one key, `exceptions`, a list of entries. Every value
 A key that is not listed here, a key given twice, an empty value or a missing required one
 stops the run with exit code 3, and the message names each entry that is wrong (the first 10,
 then how many more). A mistake does not turn into an exception that silently accepts nothing.
+The file is UTF-8, at most 1 MiB and 5000 entries. A value is empty when it has nothing to see: only
+white space, no-break spaces, or invisible characters such as a zero width space, a direction mark
+or a blank filler.
 
 | Key | | |
 |---|---|---|
@@ -146,7 +149,8 @@ server, and the page makes no network requests.
 
 - Open an exceptions file. Each exception is shown with its state on the day you choose (the
   default is today): valid, expires soon (by default 14 days or fewer left; the number is a field on the page), or expired.
-  Only the page has "expires soon"; fix-first knows valid and expired. A file that
+  fix-first itself judges only valid and expired; it counts the ones that end soon in a note
+  (`--exceptions-soon`), and the page shows them in the list. A file that
   fix-first would refuse is not opened; the page says why, entry by entry, so that saving can
   never drop an entry it could not read.
 - Edit or remove an exception, or add one by hand. The reason, the approver and the date are marked
@@ -157,10 +161,16 @@ server, and the page makes no network requests.
   filled in (a CVE in a package, a fingerprint, or a rule in a file) and you write the reason, the
   approver and the date.
 - Save. In Chrome and Edge the page writes to the file you opened; in other browsers it downloads
-  the file. The file is written as JSON with two-space indentation and a fixed key order.
+  the file. The file is written as JSON with two-space indentation and a fixed key order. If the
+  file changed on disk after you opened it, the page writes nothing and says so, so that a change
+  made in the meantime is not lost: download your version, and open the file again. The page
+  writes only a file that fix-first would accept, so a list over the limits is not saved.
+- A file that is not UTF-8 is not opened: the page does not replace the bytes it cannot read.
 
 Everything that comes from a file is shown as text, never as HTML, and an entry with invisible or
-direction-changing characters is marked. The page does not tell you which exceptions match no
+direction-changing characters is marked, in the list, in the form and in the findings of a report.
+Each value is shown apart from the text around it, so that a direction mark in a value cannot
+reorder what is next to it. The page does not tell you which exceptions match no
 finding; `fix-first` prints that as a warning when it runs.
 
 The page is checked by `node --test tools/exceptions-editor/core.test.js`, which also fails if the
