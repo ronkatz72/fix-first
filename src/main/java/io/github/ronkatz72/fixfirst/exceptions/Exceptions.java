@@ -21,7 +21,8 @@ import java.util.Map;
 public final class Exceptions {
 
     /** No exceptions: nothing is accepted. */
-    public static final Exceptions NONE = new Exceptions(false, List.of(), List.of(), new IdentityHashMap<>());
+    public static final Exceptions NONE = new Exceptions(false, List.of(), List.of(), List.of(),
+            new IdentityHashMap<>());
 
     /**
      * An exception that matched a finding.
@@ -39,13 +40,15 @@ public final class Exceptions {
     private final boolean used;
     private final List<ExceptionEntry> entries;
     private final List<Integer> covered;
+    private final List<Boolean> partial;
     private final Map<Finding, Applied> applied;
 
     private Exceptions(boolean used, List<ExceptionEntry> entries, List<Integer> covered,
-                       Map<Finding, Applied> applied) {
+                       List<Boolean> partial, Map<Finding, Applied> applied) {
         this.used = used;
         this.entries = List.copyOf(entries);
         this.covered = List.copyOf(covered);
+        this.partial = List.copyOf(partial);
         this.applied = applied;
     }
 
@@ -60,16 +63,34 @@ public final class Exceptions {
                                    Map<Finding, String> fingerprints, LocalDate today) {
         List<ExceptionEntry> entries = file.entries();
         List<Integer> covered = new ArrayList<>();
+        List<Boolean> partial = new ArrayList<>();
         Map<Finding, Applied> applied = new IdentityHashMap<>();
         for (ExceptionEntry entry : entries) {
             int count = 0;
+            boolean narrow = false;
             for (RankedFinding r : ranked) {
                 Finding f = r.finding();
+                boolean hit = matches(entry, f, fingerprints.get(f), entries, today);
+                boolean near = !hit && selects(entry, f, fingerprints.get(f));
                 // The finding shown is one of several tools' reports of the same issue. An entry
                 // written for another tool's rule is not stale, and adding a scanner must not
-                // end an acceptance, so the merged reports count too.
-                if (!matches(entry, f, fingerprints.get(f))
-                        && r.duplicates().stream().noneMatch(d -> matches(entry, d, fingerprints.get(d)))) {
+                // end an acceptance, so the merged reports count too. But a report that is less
+                // severe than the one shown cannot accept it: the entry was written for
+                // something smaller than what the finding now is.
+                for (Finding d : r.duplicates()) {
+                    String fingerprint = fingerprints.get(d);
+                    if (matches(entry, d, fingerprint, entries, today)) {
+                        if (d.severity().ordinal() <= f.severity().ordinal()) {
+                            hit = true;
+                        } else {
+                            near = true;
+                        }
+                    } else if (selects(entry, d, fingerprint)) {
+                        near = true;
+                    }
+                }
+                if (!hit) {
+                    narrow |= near;
                     continue;
                 }
                 count++;
@@ -80,8 +101,9 @@ public final class Exceptions {
                 }
             }
             covered.add(count);
+            partial.add(count == 0 && narrow);
         }
-        return new Exceptions(true, entries, covered, applied);
+        return new Exceptions(true, entries, covered, partial, applied);
     }
 
     /** A valid exception beats an expired one; of two of the same kind the later expiry, then the first in the file. */
@@ -92,20 +114,55 @@ public final class Exceptions {
         return candidate.entry().expires().isAfter(current.entry().expires());
     }
 
-    static boolean matches(ExceptionEntry entry, Finding f, String fingerprint) {
+    /**
+     * True when the entry accepts the report. An entry for a CVE accepts a report of several CVEs
+     * only when every one of them has an entry of its own that applies in the same way (valid
+     * together, or expired together), so that approving one CVE does not approve the others.
+     */
+    static boolean matches(ExceptionEntry entry, Finding f, String fingerprint, List<ExceptionEntry> all,
+                           LocalDate today) {
+        if (!selects(entry, f, fingerprint)) {
+            return false;
+        }
+        if (entry.cve() == null || f.cves().size() < 2) {
+            return true;
+        }
+        boolean needValid = entry.validOn(today);
+        for (String cve : f.cves()) {
+            if (cve.equals(entry.cve())) {
+                continue;
+            }
+            boolean covered = all.stream().anyMatch(other -> cve.equals(other.cve())
+                    && (!needValid || other.validOn(today)) && selects(other, f, fingerprint));
+            if (!covered) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True when what the entry names is in the report, before the question of what else it holds. */
+    static boolean selects(ExceptionEntry entry, Finding f, String fingerprint) {
         if (entry.fingerprint() != null && !entry.fingerprint().equals(fingerprint)) {
             return false;
         }
         if (entry.cve() != null && !f.cves().contains(entry.cve())) {
             return false;
         }
-        if (entry.pkg() != null && !ExceptionEntry.ANY_PACKAGE.equals(entry.pkg())) {
+        if (entry.pkg() != null) {
+            // Even for any package ("*"), the report must be a dependency finding: a code
+            // finding can mention a CVE in its message, and is not accepted for that.
             PackageRef pkg = PackageRef.of(f).orElse(null);
-            if (pkg == null || !sameName(entry.pkg(), pkg.name())) {
+            if (pkg == null) {
                 return false;
             }
-            if (entry.version() != null && !entry.version().equals(pkg.version())) {
-                return false;
+            if (!ExceptionEntry.ANY_PACKAGE.equals(entry.pkg())) {
+                if (!sameName(entry.pkg(), pkg.name())) {
+                    return false;
+                }
+                if (entry.version() != null && !entry.version().equals(pkg.version())) {
+                    return false;
+                }
             }
         }
         if (entry.rule() != null && !entry.rule().equals(f.ruleId())) {
@@ -140,6 +197,11 @@ public final class Exceptions {
     /** How many entries that match nothing a report lists; the JSON report has all of them. */
     public static final int MAX_STALE_LISTED = 10;
 
+    /** What to do about an entry that names a finding but accepts none, for the messages. */
+    public static final String PARTIAL_ADVICE = "It accepts nothing: the finding has another CVE without"
+            + " an exception, or the same issue is reported with a higher severity by another tool."
+            + " Decide again for the whole finding.";
+
     /** What to do about an entry that matches no finding, for the messages and the reports. */
     public static final String STALE_ADVICE = "Remove it from the exceptions file if the finding is fixed,"
             + " or check it for a typo.";
@@ -168,11 +230,26 @@ public final class Exceptions {
     public List<ExceptionEntry> stale() {
         List<ExceptionEntry> stale = new ArrayList<>();
         for (int i = 0; i < entries.size(); i++) {
-            if (covered.get(i) == 0) {
+            if (covered.get(i) == 0 && !partial.get(i)) {
                 stale.add(entries.get(i));
             }
         }
         return stale;
+    }
+
+    /**
+     * The entries that name a finding but accept none: the finding has another CVE without an
+     * exception, or the same issue is reported with a higher severity by another tool. They are
+     * not stale, and they accept nothing, so the finding counts until someone decides again.
+     */
+    public List<ExceptionEntry> partial() {
+        List<ExceptionEntry> result = new ArrayList<>();
+        for (int i = 0; i < entries.size(); i++) {
+            if (partial.get(i)) {
+                result.add(entries.get(i));
+            }
+        }
+        return result;
     }
 
     /**

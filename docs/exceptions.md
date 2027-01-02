@@ -55,9 +55,9 @@ An entry says which findings it is about with one of these:
 
 | Selector | Matches |
 |---|---|
-| `fingerprint` | The finding with this `fixFirst/v2` fingerprint, 64 lower case hexadecimal characters, as the [JSON report](json-format.md#json) shows it. |
-| `cve` and `package` | A finding about this CVE in this package. `package` is the name the scanner gives, such as `org.example:lib`, or `*` for every package. `version` can be added to name one version, and is not allowed with `*`. |
-| `rule` and `path` | A finding of this rule in this file. `path` is the file written with `/`, without a leading `./` or `/` and without `file:`, such as `src/main/java/Login.java`. |
+| `fingerprint` | The finding with this `fixFirst/v2` fingerprint, 64 lower case hexadecimal characters, as the [JSON report](json-format.md#json) shows it. For a code finding the value comes from the tool, the rule, the file and the message, not from the line, and it tells apart identical findings in a file by their order. So it survives a move of the line and ends if the message or the file changes. For a dependency finding it comes from the CVEs, the package, the version and the file name of the manifest, so the same dependency in two modules with manifests of the same name has the same value. |
+| `cve` and `package` | A finding about this CVE in this package. `package` is the name the scanner gives, such as `org.example:lib`, or `*` for every package. `version` can be added to name one version, and is not allowed with `*`. Even with `*`, only a dependency finding matches: a code finding that mentions the CVE in its message does not. |
+| `rule` and `path` | A finding of this rule in this file. `path` is the file written with `/`, without a leading `./` or `/` and without `file:`, such as `src/main/java/Login.java`. It accepts every finding of that rule in that file, also one that appears there later. |
 
 An entry has to say which finding it is about: `cve` needs `package` and the other way round,
 `version` needs `package`, and `rule` needs `path` and the other way round. When an entry gives
@@ -68,10 +68,17 @@ with a group (`org.example:lib`) also matches a finding from a scanner that repo
 without its group, as Grype does. An entry without a group matches only a finding that has none,
 so `lib` does not accept the library of that name from every group.
 
+A finding can have more than one CVE, when one advisory covers several. An entry for one CVE
+accepts such a finding only if every one of its CVEs has an entry of its own that applies too.
+Approving one CVE does not approve the others, and if one of them has an exception that has
+expired, the finding counts again.
+
 When two tools reported the same issue and fix-first merged them, an entry matches if it
-matches any of the reports. Adding a scanner therefore does not end an acceptance. That holds for
-a fingerprint too: one written down before the other scanner was added still accepts the merged
-finding.
+matches any of the reports, so adding a scanner does not end an acceptance. That holds for a
+fingerprint too: one written down before the other scanner was added still accepts the merged
+finding. There is one limit: an entry that matches only a report that is less severe than the
+finding shown does not accept it. An exception for a low report from one tool cannot accept the
+same issue once another tool reports it as critical. Decide again for the finding as it is now.
 
 The file is read whole before anything is ranked, and it is limited to 1 MiB, 5,000 entries,
 1,000 characters in a value and a nesting depth of 8.
@@ -98,6 +105,9 @@ date is.
   change, and it stays in every report.
 - A finding whose exception has expired counts again. Standard error says how many, as a
   warning.
+- An entry that names a finding but cannot accept it is reported as a warning: the finding has
+  another CVE without an exception, or another tool reports the same issue as more severe. The
+  finding counts until the entry is changed or another one is added.
 - An entry that matches no finding is stale: usually the finding was fixed. Standard error and the
   reports list it, with the advice to remove it from the file if the finding is fixed, or to check
   it for a typo. This is a warning only. It does not change the exit code, because a fixed finding

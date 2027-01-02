@@ -506,7 +506,7 @@
       byRule();
     }
     if (finding.fingerprint !== null && FINGERPRINT.test(finding.fingerprint)) {
-      options.push({label: 'This finding only (its fingerprint)', fields: {fingerprint: finding.fingerprint}});
+      options.push({label: 'This finding, by its fingerprint', fields: {fingerprint: finding.fingerprint}});
     }
     if (dependency) {
       byRule();
