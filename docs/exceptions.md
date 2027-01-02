@@ -74,7 +74,9 @@ so `lib` does not accept the library of that name from every group.
 A finding can have more than one CVE, when one advisory covers several. An entry for one CVE
 accepts such a finding only if every one of its CVEs has an entry of its own that applies too.
 Approving one CVE does not approve the others, and if one of them has an exception that has
-expired, the finding counts again.
+expired, the finding counts again. When several tools reported the issue, the CVEs of all their
+reports count, so a tool that names only the approved one does not make the exception accept the
+others. A `fingerprint`, or a `rule` and `path`, approves every CVE of the report it names.
 
 When two tools reported the same issue and fix-first merged them, an entry matches if it
 matches any of the reports, so adding a scanner does not end an acceptance. That holds for a
@@ -128,7 +130,8 @@ code spans and is cut at 200 characters, in the text report and in a SARIF messa
 characters are removed.
 
 The [JSON report](json-format.md#json) has `summary.exceptions` (`accepted`, `expired`,
-`stale`), the list `exceptions` with every entry and how many findings it matched, an
+`stale`, `partial`), the list `exceptions` with every entry, how many findings it accepts or once
+accepted (`matches`) and whether it is `stale` or `partial` (it names a finding but cannot accept it), an
 `exception` on every finding (null when none applies), and the SHA-256 of the file in
 `inputs.exceptions`. A report made without `--exceptions` has none of these.
 

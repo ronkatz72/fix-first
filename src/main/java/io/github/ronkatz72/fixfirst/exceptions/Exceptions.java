@@ -7,10 +7,13 @@ import io.github.ronkatz72.fixfirst.prioritize.RankedFinding;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * What the exceptions of a file do to the findings of one run (#96). The findings are not changed:
@@ -71,23 +74,16 @@ public final class Exceptions {
             boolean narrow = false;
             for (RankedFinding r : ranked) {
                 Finding f = r.finding();
-                boolean hit = matches(entry, f, fingerprints.get(f), entries, today);
-                boolean near = !hit && selects(entry, f, fingerprints.get(f));
                 // The finding shown is one of several tools' reports of the same issue. An entry
                 // written for another tool's rule is not stale, and adding a scanner must not
-                // end an acceptance, so the merged reports count too. But a report that is less
-                // severe than the one shown cannot accept it: the entry was written for
-                // something smaller than what the finding now is.
-                for (Finding d : r.duplicates()) {
-                    String fingerprint = fingerprints.get(d);
-                    if (matches(entry, d, fingerprint, entries, today)) {
-                        if (d.severity().ordinal() <= f.severity().ordinal()) {
-                            hit = true;
-                        } else {
-                            near = true;
-                        }
-                    } else if (selects(entry, d, fingerprint)) {
+                // end an acceptance, so the merged reports count too.
+                List<Finding> reports = reports(r);
+                boolean hit = false;
+                boolean near = false;
+                for (Finding report : reports) {
+                    if (selects(entry, report, fingerprints.get(report))) {
                         near = true;
+                        hit |= accepts(entry, report, reports, fingerprints, entries, today);
                     }
                 }
                 if (!hit) {
@@ -115,31 +111,74 @@ public final class Exceptions {
         return candidate.entry().expires().isAfter(current.entry().expires());
     }
 
+    /** The finding shown, first, and the reports of other tools that were merged into it. */
+    private static List<Finding> reports(RankedFinding r) {
+        List<Finding> reports = new ArrayList<>();
+        reports.add(r.finding());
+        reports.addAll(r.duplicates());
+        return reports;
+    }
+
     /**
-     * True when the entry accepts the report. An entry for a CVE accepts a report of several CVEs
-     * only when every one of them has an entry of its own that applies in the same way (valid
-     * together, or expired together), so that approving one CVE does not approve the others.
+     * True when an entry that selects one report of a finding accepts the whole finding.
+     *
+     * <p>A report that is less severe than the one shown cannot accept it: the entry was written
+     * for something smaller than what the finding now is. And every CVE of the finding, in any of
+     * its reports, needs an entry that approves it and applies in the same way (valid together, or
+     * expired together). Approving one CVE does not approve the others, also when a tool that
+     * names only that one reports the same issue.
      */
-    static boolean matches(ExceptionEntry entry, Finding f, String fingerprint, List<ExceptionEntry> all,
-                           LocalDate today) {
-        if (!selects(entry, f, fingerprint)) {
+    private static boolean accepts(ExceptionEntry entry, Finding report, List<Finding> reports,
+                                   Map<Finding, String> fingerprints, List<ExceptionEntry> all, LocalDate today) {
+        if (moreSevere(reports.get(0), report)) {
             return false;
         }
-        if (entry.cve() == null || f.cves().size() < 2) {
-            return true;
+        Set<String> open = new TreeSet<>();
+        for (Finding each : reports) {
+            // A code finding can mention a CVE in its message without being about it.
+            if (PackageRef.of(each).isPresent()) {
+                open.addAll(each.cves());
+            }
         }
+        open.removeAll(approved(entry, report, reports));
         boolean needValid = entry.validOn(today);
-        for (String cve : f.cves()) {
-            if (cve.equals(entry.cve())) {
-                continue;
-            }
-            boolean covered = all.stream().anyMatch(other -> cve.equals(other.cve())
-                    && (!needValid || other.validOn(today)) && selects(other, f, fingerprint));
-            if (!covered) {
-                return false;
+        return open.stream().allMatch(cve -> all.stream()
+                .filter(other -> !needValid || other.validOn(today))
+                .anyMatch(other -> approves(other, cve, reports, fingerprints)));
+    }
+
+    /** True when the entry approves the CVE through a report that is as severe as any that names it. */
+    private static boolean approves(ExceptionEntry entry, String cve, List<Finding> reports,
+                                    Map<Finding, String> fingerprints) {
+        return reports.stream().anyMatch(report -> selects(entry, report, fingerprints.get(report))
+                && approved(entry, report, reports).contains(cve)
+                && reports.stream().noneMatch(o -> o.cves().contains(cve) && moreSevere(o, report)));
+    }
+
+    /**
+     * The CVEs that an entry approves when it selects a report: the one it names, or all of the
+     * report's when it names the report itself, by fingerprint or by rule and path. A report
+     * without a CVE, as Grype's with only a GitHub advisory id, stands for the one CVE that
+     * another tool gives for the same id.
+     */
+    private static Set<String> approved(ExceptionEntry entry, Finding report, List<Finding> reports) {
+        if (entry.cve() != null) {
+            return Set.of(entry.cve());
+        }
+        if (!report.cves().isEmpty()) {
+            return report.cves();
+        }
+        Set<String> same = new TreeSet<>();
+        for (Finding other : reports) {
+            if (other.cves().size() == 1 && !Collections.disjoint(other.aliases(), report.aliases())) {
+                same.addAll(other.cves());
             }
         }
-        return true;
+        return same;
+    }
+
+    private static boolean moreSevere(Finding a, Finding b) {
+        return a.severity().ordinal() < b.severity().ordinal();
     }
 
     /** True when what the entry names is in the report, before the question of what else it holds. */
@@ -227,11 +266,21 @@ public final class Exceptions {
         return entries;
     }
 
+    /** True when the entry at this place in the file names no finding. */
+    public boolean isStale(int index) {
+        return covered.get(index) == 0 && !partial.get(index);
+    }
+
+    /** True when the entry at this place in the file names a finding and accepts none; see {@link #partial()}. */
+    public boolean isPartial(int index) {
+        return partial.get(index);
+    }
+
     /** The entries that matched no finding, in the order of the file. */
     public List<ExceptionEntry> stale() {
         List<ExceptionEntry> stale = new ArrayList<>();
         for (int i = 0; i < entries.size(); i++) {
-            if (covered.get(i) == 0 && !partial.get(i)) {
+            if (isStale(i)) {
                 stale.add(entries.get(i));
             }
         }
@@ -246,7 +295,7 @@ public final class Exceptions {
     public List<ExceptionEntry> partial() {
         List<ExceptionEntry> result = new ArrayList<>();
         for (int i = 0; i < entries.size(); i++) {
-            if (partial.get(i)) {
+            if (isPartial(i)) {
                 result.add(entries.get(i));
             }
         }

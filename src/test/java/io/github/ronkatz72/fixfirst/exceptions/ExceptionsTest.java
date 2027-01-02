@@ -273,8 +273,9 @@ class ExceptionsTest {
     @Test
     void aDependencyFingerprintAcceptsAMergedReportNextToAnotherFindingWithTheSameOne() throws Exception {
         // The value has the manifest's file name and not its folder, so two modules share it.
-        Finding other = new Finding("Grype", "GHSA-jfh8-c2jp-5v3q", Severity.HIGH, 9.8, LOG4J.message(),
-                LOG4J.location(), Set.of(), Set.of("CVE-2021-44228", "CVE-2021-45046"), false);
+        Finding other = new Finding("Grype", "GHSA-jfh8-c2jp-5v3q", Severity.HIGH, 9.8,
+                "A High vulnerability in java-archive package: log4j-core, version 2.14.1 was found at: /pom.xml",
+                LOG4J.location(), Set.of(), LOG4J.cves(), false);
         RankedFinding merged = new RankedFinding(other, other.severity(), null, null, null, null, List.of(),
                 List.of(LOG4J));
         Finding module = new Finding(LOG4J.tool(), LOG4J.ruleId(), LOG4J.severity(), LOG4J.securitySeverity(),
@@ -361,5 +362,83 @@ class ExceptionsTest {
                 DAY, mention, LOG4J);
         assertNull(result.of(mention));
         assertTrue(result.of(LOG4J).accepts(), "the dependency finding of that CVE is still accepted");
+    }
+
+    /** Another tool's report of the issue of {@link #twoCves}. */
+    private static Finding grype(Severity severity, Set<String> cves, Set<String> aliases) {
+        return new Finding("Grype", "GHSA-aaaa-bbbb-cccc-lib", severity, null,
+                "A vulnerability in java-archive package: lib, version 1.0 was found at: /pom.xml",
+                new Location("pom.xml", 0), Set.of(), cves, false, null, null, aliases);
+    }
+
+    private static RankedFinding merged(Finding shown, Finding... others) {
+        return new RankedFinding(shown, shown.severity(), null, null, null, null, List.of(), List.of(others));
+    }
+
+    private static Exceptions applyTo(ExceptionsFile file, RankedFinding finding) {
+        return Exceptions.apply(file, List.of(finding), Fingerprint.v2WithMerged(List.of(finding)), DAY);
+    }
+
+    @Test
+    void anExceptionForOneCveDoesNotAcceptTheOtherThroughAToolThatNamesOnlyTheFirst() throws Exception {
+        Finding one = grype(Severity.HIGH, Set.of("CVE-2030-0001"), Set.of());
+        // Whichever of the two reports is shown.
+        for (RankedFinding finding : List.of(merged(twoCves(), one), merged(one, twoCves()))) {
+            Exceptions first = applyTo(file(cveEntry("CVE-2030-0001", "2027-12-31")), finding);
+            assertFalse(first.accepts(finding));
+            assertEquals(1, first.partial().size());
+            assertTrue(first.stale().isEmpty());
+
+            Exceptions both = applyTo(file(cveEntry("CVE-2030-0001", "2027-12-31"),
+                    cveEntry("CVE-2030-0002", "2027-12-31")), finding);
+            assertTrue(both.accepts(finding));
+            assertTrue(both.partial().isEmpty());
+
+            Exceptions ended = applyTo(file(cveEntry("CVE-2030-0001", "2027-12-31"),
+                    cveEntry("CVE-2030-0002", "2027-03-01")), finding);
+            assertFalse(ended.accepts(finding), "the exception for the second one has expired");
+        }
+    }
+
+    @Test
+    void aFingerprintApprovesTheCvesOfItsOwnReportAndNotOneThatAnotherToolAdds() throws Exception {
+        Finding one = grype(Severity.HIGH, Set.of("CVE-2030-0001"), Set.of());
+        String narrow = fingerprintEntry(Fingerprint.v2(List.of(one)).get(one));
+        String whole = fingerprintEntry(Fingerprint.v2(List.of(twoCves())).values().iterator().next());
+        RankedFinding finding = merged(twoCves(), one);
+        assertFalse(applyTo(file(narrow), finding).accepts(finding));
+        assertTrue(applyTo(file(narrow, cveEntry("CVE-2030-0002", "2027-12-31")), finding).accepts(finding));
+        assertTrue(applyTo(file(whole), finding).accepts(finding));
+    }
+
+    @Test
+    void anExceptionForAnAdvisoryWithoutACveHoldsWhenAnotherToolGivesItsCve() throws Exception {
+        Set<String> advisory = Set.of("GHSA-AAAA-BBBB-CCCC");
+        Finding noCve = grype(Severity.HIGH, Set.of(), advisory);
+        Finding osv = new Finding("osv-scanner", "CVE-2030-0001", Severity.HIGH, null,
+                "Package 'org.example:lib@1.0' is vulnerable to 'CVE-2030-0001'", new Location("pom.xml", 3),
+                Set.of(), Set.of("CVE-2030-0001"), false, null, null, advisory);
+        RankedFinding finding = merged(osv, noCve);
+        assertTrue(applyTo(file(fingerprintEntry(Fingerprint.v2(List.of(noCve)).get(noCve))), finding)
+                .accepts(finding));
+    }
+
+    @Test
+    void aLessSevereReportDoesNotApproveTheOtherCve() throws Exception {
+        // The second entry names the package without its group, so it selects only Grype's low report.
+        Finding low = grype(Severity.LOW, Set.of("CVE-2030-0001", "CVE-2030-0002"), Set.of());
+        RankedFinding finding = merged(twoCves(), low);
+        Exceptions result = applyTo(file(cveEntry("CVE-2030-0001", "2027-12-31"),
+                entry("\"cve\": \"CVE-2030-0002\", \"package\": \"lib\"", "2027-12-31")), finding);
+        assertFalse(result.accepts(finding));
+    }
+
+    @Test
+    void aCveThatAnotherToolMentionsInTheMessageOfACodeFindingNeedsNoException() throws Exception {
+        Finding mention = new Finding("CodeQL", "java/sql-injection", Severity.HIGH, null, "Like CVE-2030-0009",
+                SQLI.location(), SQLI.cwes(), Set.of("CVE-2030-0009"), false);
+        RankedFinding finding = merged(mention, SQLI);
+        assertTrue(applyTo(file(entry("\"rule\": \"sqli\", \"path\": \"src/Orders.java\"", "2027-12-31")), finding)
+                .accepts(finding));
     }
 }
