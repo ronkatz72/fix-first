@@ -61,7 +61,9 @@ long-term record:
   scanned", and the SHA-256 of every input file. `fix-first verify` checks files against those
   hashes later ([how](docs/cli.md#checking-files-against-a-report)).
 - It keeps accepted risk in a file next to the code: an exception has a reason, an approver and
-  an end date, and the report shows it ([exceptions](docs/exceptions.md)).
+  an end date, and the report shows it ([exceptions](docs/exceptions.md)). An exception accepts
+  exactly what it names: one CVE of several, or a less severe report of the same issue, does not
+  accept the whole finding.
 - It treats scanner output as untrusted ([security](docs/security.md)).
 
 ## Quick start: GitHub Action
