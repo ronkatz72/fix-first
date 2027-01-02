@@ -61,6 +61,23 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- The exceptions editor page goes into the jar, for "fix-first editor". The folder
+                 tools/exceptions-editor stays the only copy of it; its test file is left out. -->
+            <resource>
+                <directory>tools/exceptions-editor</directory>
+                <targetPath>exceptions-editor</targetPath>
+                <includes>
+                    <include>index.html</include>
+                    <include>core.js</include>
+                    <include>app.js</include>
+                    <include>style.css</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

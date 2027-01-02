@@ -1,6 +1,6 @@
 # Exceptions
 
-(Not released yet.) An exception accepts a finding until a date, with a reason and the name of
+New in 0.12.0. An exception accepts a finding until a date, with a reason and the name of
 whoever approved it. The finding stays in the report and keeps its rank, but it no longer counts
 for `--fail-on`, `--fail-on-new` and `--fail-on-raised`. When the date has passed it counts again.
 
@@ -146,9 +146,19 @@ as it does for the scanner files. See [Command line](cli.md#checking-files-again
 
 ## The editor
 
-(Not released yet.) `tools/exceptions-editor/index.html` is one page for reading and editing the
-exceptions file. Open it from your disk in a browser; there is nothing to install or build, no
-server, and the page makes no network requests.
+New in 0.12.0. The jar comes with one page for reading and editing the exceptions file. Write
+the page into a folder, then open it from your disk:
+
+```
+java -jar fix-first.jar editor exceptions-editor
+```
+
+The command writes four files (`index.html`, `core.js`, `app.js` and `style.css`) and prints the
+address of `index.html`. The folder must not exist yet, or be empty; nothing is overwritten. Open
+the page in Chrome or Edge, where it can write to the file you opened. Other browsers can read and
+download; they have not been tried. The command starts no server and opens no browser, and the
+page needs no install and makes no network requests. It is not part of the GitHub Action and does
+not run in a pipeline.
 
 - Open an exceptions file. Each exception is shown with its state on the day you choose (the
   default is today): valid, expires soon (by default 14 days or fewer left; the number is a field on the page), or expired.
@@ -178,6 +188,21 @@ finding; `fix-first` prints that as a warning when it runs.
 
 The page is checked by `node --test tools/exceptions-editor/core.test.js`, which also fails if the
 page starts to build HTML from text or to use the network.
+
+### How the file reaches a pipeline
+
+fix-first reads the file from the disk of the machine it runs on, and the editor only changes a
+file on your disk. So the file reaches a pipeline like any other file, through your repository.
+
+1. Open `exceptions.json` from your checkout in the editor, make the change and save.
+2. Commit it and open a pull request, as for code. The review of that change is what stands behind
+   an exception (see "Keeping the file safe" below).
+3. The pipeline checks out the repository and gives the path to fix-first, as in "In the GitHub
+   Action" below: `args: --exceptions exceptions.json`, with `run-date`.
+
+The page cannot send the file anywhere, and a running pipeline cannot receive it. If the file is
+not in the checkout, for example when it is kept in another repository, check out that repository
+in a step of its own and give the path.
 
 ## Keeping the file safe
 

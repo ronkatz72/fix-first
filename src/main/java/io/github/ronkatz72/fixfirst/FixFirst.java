@@ -45,6 +45,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -158,7 +159,8 @@ public final class FixFirst {
             Options that take a value accept "--kev FILE" and "--kev=FILE".
 
             To check files against the input hashes that a report records, see
-            "fix-first verify --help".
+            "fix-first verify --help". To write the exceptions editor page into a
+            folder, see "fix-first editor --help".
 
             Exit codes: 0 report written, 2 usage error, 3 an input file could not
             be read, 4 the report could not be written, 5 report written and a
@@ -184,7 +186,11 @@ public final class FixFirst {
         // "verify" as the first argument is the command that checks files against a report. A scanner
         // file that is really called verify can be given as ./verify.
         if (args.length > 0 && "verify".equals(args[0])) {
-            return Verify.run(java.util.Arrays.copyOfRange(args, 1, args.length), out, err);
+            return Verify.run(Arrays.copyOfRange(args, 1, args.length), out, err);
+        }
+        // The same for "editor": it writes the exceptions editor page into a folder.
+        if (args.length > 0 && "editor".equals(args[0])) {
+            return EditorCommand.run(Arrays.copyOfRange(args, 1, args.length), out, err);
         }
         List<String> files = new ArrayList<>();
         Map<String, String> values = new HashMap<>();
