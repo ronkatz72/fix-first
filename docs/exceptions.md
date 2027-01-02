@@ -55,9 +55,9 @@ An entry says which findings it is about with one of these:
 
 | Selector | Matches |
 |---|---|
-| `fingerprint` | The finding with this `fixFirst/v2` fingerprint, 64 lower case hexadecimal characters, as the [JSON report](json-format.md#json) shows it. |
+| `fingerprint` | The finding with this `fixFirst/v2` fingerprint, 64 lower case hexadecimal characters, as the [JSON report](json-format.md#json) shows it. For a code finding the value comes from the tool, the rule, the file and the message, not from the line, and it tells apart identical findings in a file by their order. So it survives a move of the line and ends if the message or the file changes. For a dependency finding it comes from the CVEs, the package, the version and the file name of the manifest, so the same dependency in two modules with manifests of the same name has the same value. |
 | `cve` and `package` | A finding about this CVE in this package. `package` is the name the scanner gives, such as `org.example:lib`, or `*` for every package. `version` can be added to name one version, and is not allowed with `*`. Even with `*`, only a dependency finding matches: a code finding that mentions the CVE in its message does not. |
-| `rule` and `path` | A finding of this rule in this file. `path` is the file written with `/`, without a leading `./` or `/` and without `file:`, such as `src/main/java/Login.java`. |
+| `rule` and `path` | A finding of this rule in this file. `path` is the file written with `/`, without a leading `./` or `/` and without `file:`, such as `src/main/java/Login.java`. It accepts every finding of that rule in that file, also one that appears there later. |
 
 An entry has to say which finding it is about: `cve` needs `package` and the other way round,
 `version` needs `package`, and `rule` needs `path` and the other way round. When an entry gives
